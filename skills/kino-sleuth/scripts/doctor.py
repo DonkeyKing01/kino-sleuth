@@ -224,7 +224,8 @@ def main() -> None:
     results.append(check("Vendored geo-sleuth", "PASS" if v_ok else "FAIL",
                          f"Intact at vendor/geo-sleuth/ (commit {_vendor.vendor_commit()[:10]})." if v_ok else "Missing files.",
                          "Keep the full kino-sleuth folder including vendor/geo-sleuth/."))
-    req_scripts = ["still.py", "film.py", "reframe.py", "_dino.py", "site.py", "setgate.py", "thennow.py", "lightmatch.py", "card.py", "route.py"]
+    req_scripts = ["still.py", "film.py", "reframe.py", "_dino.py", "site.py", "setgate.py", "thennow.py", "lightmatch.py", "card.py", "route.py",
+                   "around.py"]
     missing = [s for s in req_scripts if not (Path(__file__).resolve().parent / s).exists()]
     results.append(check("kino-sleuth scripts", "PASS" if not missing else "FAIL",
                          f"All {len(req_scripts)} film-layer scripts present." if not missing else f"Missing: {', '.join(missing)}"))

@@ -468,6 +468,28 @@ def normalize_pose(raw: dict | None) -> dict | None:
     return None
 
 
+def public_checkin(pose: dict | None, gate: dict | None) -> bool:
+    """Check public access and pose evidence before sharing directions or panorama links."""
+    if not pose or not pose["verified"] or pose.get("confidence_basis") == "unconfirmed":
+        return False
+    if (not isinstance(gate, dict) or gate.get("verdict") not in ("location", "hybrid")
+            or gate.get("access") != "public" or gate.get("visitable_status") != "yes"
+            or gate.get("visitable") is not True):
+        return False
+    if not (-90 <= pose["lat"] <= 90 and -180 <= pose["lon"] <= 180):
+        return False
+    geometry = (gate.get("evidence") or {}).get("geometry") or {}
+    if geometry.get("state") == "disagrees":
+        return False
+    if pose["source_kind"] == "street-view":
+        best = pose["raw"]["best"]
+        return (geometry.get("state") in (None, "agrees", "weak")
+                and geometry.get("source_kind") in (None, "street-view")
+                and geometry.get("inliers", pose["inliers"]) == pose["inliers"]
+                and (pose["inliers"] >= 15 or best.get("semantic_locked") is True))
+    return True
+
+
 __all__ = ["SKILL_DIR", "VENDOR", "VENDOR_SCRIPTS", "PROXY_HELP", "UA", "WIKI_UA", "cache_dir", "curl_args",
            "urllib", "fetch_bytes", "fetch_bytes_safe", "fmt_date", "font", "http_file", "http_json", "http_text", "imread_unicode", "imwrite_unicode", "find_font_path", "temp_dir", "utf8_env", "uv_bin", "win_curl_flags", "is_mainland_china", "neg_coords",
-           "normalize_pose", "parse_latlon", "resolve_file", "resolve_proxy", "run_vendor", "vendor_commit"]
+           "normalize_pose", "public_checkin", "parse_latlon", "resolve_file", "resolve_proxy", "run_vendor", "vendor_commit"]

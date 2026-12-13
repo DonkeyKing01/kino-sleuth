@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "kino-sleuth",
-  "description": "Find where a movie still was shot, solve camera position/angle via Street View / Baidu Panoramas (RootSIFT + DINOv2) or 3D resection with confirmed-site fallback, check set-vs-location, compare then vs now, and emit a bilingual PNG check-in card. Built on Oldcircle/geo-sleuth (MIT).",
+  "description": "Find where a movie still was shot, solve camera position/angle via Street View / Baidu Panoramas (RootSIFT + DINOv2) or 3D resection with confirmed-site fallback, check set-vs-location, compare then vs now, and emit a bilingual PNG check-in card. Built on Oldcircle/geo-sleuth (MIT). After check-in, look behind the camera with five views from one panorama.",
   "author": {
     "name": "DonkeyKing01",
     "url": "https://github.com/DonkeyKing01"
@@ -14,7 +14,8 @@
     "street-view",
     "baidu-panorama",
     "dinov2",
-    "agent-skill"
+    "agent-skill",
+    "beyond-the-frame"
   ],
   "homepage": "https://github.com/DonkeyKing01/kino-sleuth",
   "repository": "https://github.com/DonkeyKing01/kino-sleuth"

@@ -2,7 +2,7 @@
 
 # 🎬 kino-sleuth
 
-**An agent skill that finds where a movie still was shot, how the camera stood, and what the spot looks like today — built on [geo-sleuth](https://github.com/Oldcircle/geo-sleuth).**
+**Find where a movie still was shot, get a check-in card, then turn around to see what was behind the camera. Built on [geo-sleuth](https://github.com/Oldcircle/geo-sleuth).**
 
 <p align="center">
   <a href="README.md"><img alt="English" src="https://img.shields.io/badge/English-1f6feb?style=flat-square"></a>
@@ -46,14 +46,20 @@ Pick your agent(s) when prompted (Codex, Claude Code, Cursor, Gemini CLI, OpenCo
 
 ```bash
 uv run skills/kino-sleuth/scripts/doctor.py --network     # check tools, tzdata, browser, Wikipedia, Wikidata, GSV, Baidu, Esri & Overpass
-uv run skills/kino-sleuth/tests/test_kino_sleuth.py       # 45 offline tests (zero network required)
+uv run skills/kino-sleuth/tests/test_kino_sleuth.py       # 55 offline tests (zero network required)
 ```
 
-Then ask your agent:
+### From a still to beyond the frame
 
-> where was this movie scene shot, how did the camera stand, and what does it look like now?
+Send a still and ask “Where was this shot? I’d love to visit.” Kino delivers the location, precision and check-in card first. A matched panorama adds the bearing, then/now comparison and lighting tips.
 
-The agent reads `SKILL.md`, runs the scripts, and returns the filming place, camera coordinates and bearing, a then/now comparison, sun and golden-hour windows, and a Bento check-in card (`card.png`) with a scannable map QR code.
+With a verified public street panorama, Kino asks once after delivering the card.
+
+> Want to turn 180° and see what’s behind the camera?
+
+Say “yes” to see **the film direction, reverse, left, right and ultra-wide views** from one panorama. Extra imagery loads only on request. For a card-only request, a site or 3D solution alone, restricted access or insufficient evidence, the interaction ends with the main result.
+
+[Turn around at Gokurakuji](#explore) · [See the command guide](skills/kino-sleuth/references/explore.md)
 
 `card.py` and `thennow.py` save lossless PNGs with standard compression by default. Add `--compact-png` to spend more time reducing file size while preserving the same pixels.
 
@@ -68,7 +74,7 @@ The agent reads `SKILL.md`, runs the scripts, and returns the filming place, cam
 
 ## Cases
 
-Three classic films across the US, Hong Kong, and Japan — demonstrating street-view alignment across 18 years, rooftop 3D landmark resection beyond Street View, and metre-level historical triple-lock:
+The first three cases show how to locate a still. Case 4 picks up after the *Our Little Sister* check-in card and [turns around at Gokurakuji Station](#explore).
 
 <table>
 <tr>
@@ -146,6 +152,23 @@ A 1.85 flat widescreen exterior from Hirokazu Kore-eda's *Our Little Sister* (�
 <img src="docs/cases/03-our-little-sister-card-en.png" width="760" alt="Our Little Sister (2015) Bento check-in card"><br>
 <sub>English Bento check-in card for Gokurakuji Station (<code>±1 m</code> spread, 286° W compass dial, Kamakura golden-hour bar, QR code).</sub>
 </div>
+
+<a id="explore"></a>
+
+### 4. Beyond the frame · What was behind the camera in Our Little Sister?
+
+> **You**　Where was this shot taken?<br>
+> **Kino**　Gokurakuji Station in Kamakura. Your card and then/now comparison are above. **Want to turn 180° and see what faces the station?**<br>
+> **You**　Yes, please.<br>
+> **Kino**　The station sign and red postbox are in front of you. Turn around and a row of colourful notices lines the wall. The arrows on the blue and yellow signs point in opposite directions.
+
+[Film direction](https://www.google.com/maps/@?api=1&map_action=pano&pano=UQetsn-flX-EhIX3fz7qGA&viewpoint=35.309177%2C139.528906&heading=280.9&pitch=4.2&fov=48.8)　·　[Turn 180°](https://www.google.com/maps/@?api=1&map_action=pano&pano=UQetsn-flX-EhIX3fz7qGA&viewpoint=35.309177%2C139.528906&heading=100.9&pitch=0&fov=90)　·　[Left](https://www.google.com/maps/@?api=1&map_action=pano&pano=UQetsn-flX-EhIX3fz7qGA&viewpoint=35.309177%2C139.528906&heading=190.9&pitch=0&fov=90)　·　[Right](https://www.google.com/maps/@?api=1&map_action=pano&pano=UQetsn-flX-EhIX3fz7qGA&viewpoint=35.309177%2C139.528906&heading=10.9&pitch=0&fov=90)　·　[Ultra wide](https://www.google.com/maps/@?api=1&map_action=pano&pano=UQetsn-flX-EhIX3fz7qGA&viewpoint=35.309177%2C139.528906&heading=280.9&pitch=4.2&fov=100)
+
+![Five bearings and visible details at Gokurakuji Station](docs/cases/04-gokurakuji-en.svg)
+
+Open the links to explore the same **April 2015** Google panorama. This run matched the thumbnail from case 3 with the station as a starting point. The film direction is 280.9° and the reverse is 100.9°. The diagram previews the five-view image you get locally. The observations describe the capture date. Maps may switch dates when a panorama expires.
+
+Try the Chicago corner from *The Dark Knight* too. Look back from the matched positions in [May 2009](https://www.google.com/maps/@?api=1&map_action=pano&pano=O2EaosImAf-LAiNyXZc3kA&viewpoint=41.876814%2C-87.635212&heading=261.3&pitch=0&fov=90) and [October 2026](https://www.google.com/maps/@?api=1&map_action=pano&pano=zP1gznr319x7bjAB8ZBJJA&viewpoint=41.876838%2C-87.635190&heading=259.2&pitch=0&fov=90).
 
 ---
 
@@ -233,6 +256,8 @@ flowchart LR
   S --> H
   H --> I["thennow.py<br/>historical vs latest capture · or --now-photo"]
   I --> J["lightmatch.py · card.py · route.py<br/>golden hour · EN/ZH Bento card · walking route"]
+  J -.-> K["Verified public panorama · ask once after delivery"]
+  K -.->|On request| L["around.py · beyond the frame"]
 ```
 
 | Layer | Who | Tools |
@@ -252,14 +277,15 @@ flowchart LR
 |---|---|
 | Local & network health diagnostics (tools, browser, Wikipedia, Wikidata, GSV, Baidu, Esri, DINOv2 cache) | `doctor.py` |
 | Strip black/white screenshot margins, detect/mask subtitle bands (`--no-sub`), measure aspect ratio, colour, grain, pixel grid | `still.py` |
-| Film ID with batch disambiguation, Wikidata P915/P840 facts, cross-language Wikipedia filming sentences, `films-at` SPARQL | `film.py` |
+| Film ID with batch disambiguation, Wikidata P915/P840 facts, cross-language Wikipedia filming sentences | `film.py` |
 | Local equirectangular tile projection (Google + Baidu with tunnel filter & legacy padding trim), RootSIFT + homography recovery + `--focus` + `--film-year` | `reframe.py` |
 | Lazy-loaded DINOv2 (`facebook/dinov2-small`) global + dense-patch RANSAC matcher for hard cross-decade/dusk/mural/snow stills | `_dino.py` |
 | Tier-3 confirmed filming-site geocoder (`resolve` via global OSM Nominatim + optional mainland 360 Maps) and pinner (`pin` with `--look-toward` bearing) | `site.py` |
 | Real location vs studio set vs VFX vs hybrid gate (`nearest_pano_dist_m` coverage separation + `visitable_status`) | `setgate.py` |
 | Historical vs latest street-view comparison + change map (with DINOv2 pair alignment) and pedestrian `--now-photo` mode | `thennow.py` |
 | Matching sun-azimuth dates, sunrise/sunset, morning & evening golden hours (accepts `align.json`, `pose.py` JSON, or heading-optional `site.json`) | `lightmatch.py` |
-| Bento-grid EN/ZH check-in card (`--lang auto|en|zh`): 3× vector compass/FOV dial, 24h daylight bar, confidence pills, scannable QR navigation (Amap + Google in mainland China; Google outside China) | `card.py` |
+| Bento-grid EN/ZH check-in card (`--lang auto|en|zh`): 3× vector compass/FOV dial, 24h daylight bar, confidence pills, QR navigation for verified public stops (Amap + Google in mainland China; Google outside China) | `card.py` |
+| Beyond the frame, five views of one matched panorama and directional links | `around.py` |
 | Multi-still walking itinerary with unverified-pose filtering, adaptive satellite wedges, Google Maps & Amap links | `route.py` |
 | End-to-end runner (`tools/run_case.sh`) and seeded random-still validation harness (`tools/random_stills.py`) | `tools/` |
 
@@ -294,7 +320,7 @@ Before adding the lazy DINOv2 fallback, legacy GSV padding trim, Baidu tunnel fi
 |---|---|---|
 | Baidu local tile solver (`qt=pdata`) | Shanghai North Suzhou Creek Rd truth `100°/0°/60°` & `250°/+5°/45°` | Recovered **`100°/0°/60°`** (1,347 inl, 28.7 s) & **`251°/+4°/45°`** (1,432 inl, 30.8 s) |
 | Legacy 2008 GSV padding trim | May 2008 Chicago pano `240w8twzjMypFFbNHBIYUQ` (`3328×1664` in `4096×2048`) | North calibration inliers **242 → 1,646** (6.8×); zero black `zoom=4` renders |
-| Offline test suite | `uv run skills/kino-sleuth/tests/test_kino_sleuth.py` (clean-room directory) | **35 / 35 passed** (~3 s, zero network, includes Chinese Windows temp-path, `tzdata`, Codex metadata & QR tests) |
+| Offline suite | `uv run skills/kino-sleuth/tests/test_kino_sleuth.py` | **55 / 55 passed**, including follow-up eligibility, bearings, capture dates, access and failed reruns |
 | Cross-hemisphere & HK/CN routing | Sydney `-33.8568,151.2153`, Hong Kong → GSV + Google QR, Shanghai → Baidu + dual Amap/Google QR | All passed cleanly |
 
 ## Requirements and setup
@@ -343,5 +369,7 @@ Issues and pull requests are welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md
 ## License
 
 MIT License — see [`LICENSE`](LICENSE) and [`NOTICE.md`](NOTICE.md) (preserving both `Oldcircle` and `kino-sleuth` copyright notices).
+
+The [English](docs/cases/04-gokurakuji-en.svg) and [Chinese](docs/cases/04-gokurakuji-zh.svg) diagrams for case 4 are by the kino-sleuth contributors, released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Street View links open Google Maps.
 
 <sub>**Responsible use:** Respect private property, residents, and on-site photography rules when visiting any filming location.</sub>

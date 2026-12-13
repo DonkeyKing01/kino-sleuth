@@ -23,15 +23,16 @@ Everything outside `vendor/` is new work by the kino-sleuth contributors and is 
 | `scripts/_vendor.py` | Import bootstrap for the vendored scripts and shared HTTP/cache/date/coordinate helpers |
 | `scripts/_dino.py` | Lazy-loaded DINOv2 global + dense-patch semantic-geometric matcher (invoked only when RootSIFT < 15 inliers) |
 | `scripts/still.py` | Still clean-up: black/white letterbox crop, subtitle/watermark masks, aspect-ratio and film-stock readings |
-| `scripts/film.py` | Film identification and cross-language production facts (Wikidata + Wikipedia), films-shot-here lookup |
+| `scripts/film.py` | Film identification and cross-language production facts (Wikidata + Wikipedia), film credits |
 | `scripts/setgate.py` | Real location vs studio set vs VFX verdict from film facts, frame cues and geometry |
 | `scripts/reframe.py` | Camera pose by local panorama tile projection (Google & Baidu), RootSIFT + closed-form homography + DINOv2 fallback |
 | `scripts/thennow.py` | Then/now comparison at the solved pose (historical vs latest captures) or against a modern reference photo |
 | `scripts/lightmatch.py` | Dates, golden hours and sun windows that reproduce the still's lighting |
 | `scripts/card.py` | Dynamic-height check-in card for a fan visiting the spot |
 | `scripts/route.py` | Walking itinerary across several verified stills of one film |
+| `scripts/around.py` | Five directions and local reprojection from one verified panorama |
 | `references/*.md` | Method notes and worked examples |
-| `tests/test_kino_sleuth.py` | Offline unit tests covering all core modules |
+| `tests/test_kino_sleuth.py`, `tests/test_around.py` | Offline unit tests covering all core modules |
 | `tools/random_stills.py` | Validation harness: seeded random stills for end-to-end tests (not part of the fan workflow) |
 | `tools/run_case.sh` | Runs steps 4–8 end to end for a prepared case directory |
 
@@ -48,3 +49,10 @@ Google Street View and satellite tiles, Esri World Imagery, Baidu image search /
 the same access patterns as upstream geo-sleuth. Optional DINOv2 fallback reuses `facebook/dinov2-small`
 already cached by vendored `match.py`. Movie stills are copyrighted by their owners; this skill analyses
 stills the user supplies and never redistributes them.
+
+### Beyond the frame
+
+The kino-sleuth contributors created the [English](docs/cases/04-gokurakuji-en.svg) and
+[Chinese](docs/cases/04-gokurakuji-zh.svg) direction diagrams from the local alignment.
+These original SVGs are released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+The files are their own sources. The linked panoramas are hosted by Google Maps.

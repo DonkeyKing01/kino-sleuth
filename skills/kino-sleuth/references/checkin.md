@@ -43,5 +43,3 @@ sunrise, sunset and the golden hour for the spot.
 
 `route.py` orders the stops and prints distances and walking times. The distances are straight lines;
 check the legs on a map for water, rail lines and closed grounds before promising a walking time.
-`film.py films-at` lists other films with a Wikidata filming location near a spot, which is a pleasant
-addition to a trip and a cross-check on the place.

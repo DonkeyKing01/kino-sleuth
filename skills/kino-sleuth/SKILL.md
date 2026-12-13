@@ -1,11 +1,11 @@
 ---
 name: kino-sleuth
-description: Find where a movie still was shot, solve camera position/angle (or confirmed filming site), compare then vs now, and generate a filming-location check-in card (movie still geolocation / 电影取景地 / 圣地巡礼 / 打卡 / 机位 / 今昔对比). Cleans frames (still.py), runs reverse search & OCR (vendored geo-sleuth), fetches Wikipedia/Wikidata production facts (film.py), solves camera pose via Google Street View / Baidu Panoramas (reframe.py + lazy DINOv2) or 3D landmark resection (pose.py) with confirmed-site fallback (site.py), runs set-vs-location gate (setgate.py), compares historical vs current views (thennow.py), computes golden hour (lightmatch.py), and outputs a bilingual PNG card with map QR (card.py). Use when the user shares a film still and asks where it was shot / 取景地 / 机位 / 打卡 / 圣地巡礼 / 今昔对比.
+description: Find where a movie still was shot, solve the camera pose or confirm the filming site, check for sets and VFX, compare then and now, and make a bilingual check-in card. After the card, offer five views of the same verified street panorama, including the view behind the camera. Use for movie still geolocation, filming locations, camera angles, beyond the frame, 电影取景地, 机位, 打卡, 圣地巡礼, 今昔对比, 镜头之外, 摄影机背后.
 ---
 
 # kino-sleuth
 
-Goal: from a still a fan screenshots, produce a **check-in card that holds up**: the place the frame was shot, the camera position and angle, and a then/now comparison — or a clear statement that the frame is a set and cannot be visited as a place.
+Start with a movie still. Deliver the **check-in card**, the evidence for the location and the then/now comparison. When the camera matches a verified public panorama, offer a look behind it.
 
 Every claim points at a command that ran and a file it produced. The film's own account of itself is a lead; the frame and today's geometry have to agree with it.
 
@@ -22,6 +22,7 @@ Every claim points at a command that ran and a file it produced. The film's own 
 | Real place or set? | **Script weighs, you decide** | `setgate.py` |
 | Then and now | **Script** | `thennow.py` |
 | Card, light, route | **Script** | `card.py` `lightmatch.py` `route.py` |
+| Beyond the frame, on request | **Script, you verify** | `around.py` |
 
 ## Hard rules
 
@@ -83,8 +84,7 @@ Use the vendored geo-sleuth core scripts and `vendor/geo-sleuth/references/` (`b
 `tiles.py`, `sat_scan.py`, `match.py`): put every candidate on the board, rank by evidence, and do not
 hand-pick. Film facts give the first candidates (a named street, a hotel, a bridge, a studio). A still that
 shows a real skyline, a real street and a real sign is a location candidate; a still that shows a painted
-sky and no street furniture is a set candidate. `film.py films-at` lists other films shot near a spot,
-which is a cross-check on a place and a pleasant addition to a trip.
+sky and no street furniture is a set candidate.
 
 ### 4. Solve the camera pose
 
@@ -169,7 +169,7 @@ than drawn over unaligned frames. Read `references/then-now.md` for what to writ
 ```bash
 uv run ${CLAUDE_SKILL_DIR}/scripts/lightmatch.py --pose align.json|pose.json|site.json [--sun-rel <deg>] [--elev 20:50] [--tz <IANA tz>] --out light.json
 uv run ${CLAUDE_SKILL_DIR}/scripts/card.py --film film.json --still still/still.json [--pose align.json] [--site site.json] \
-    [--thennow thennow.json] [--now-photo today.jpg] --light light.json --setgate setgate.json --notes notes.md --scene "<scene>" --out card.png
+    [--thennow thennow.json] [--now-photo today.jpg] --light light.json --setgate setgate.json --notes notes.md --scene "<scene>" --explore-out explore.json --out card.png
 uv run ${CLAUDE_SKILL_DIR}/scripts/route.py --poses a.align.json b.site.json --out route.json --map route.jpg
 ```
 
@@ -180,8 +180,21 @@ precision tiers (`reframe.py` `align.json`, `vendor/geo-sleuth/scripts/pose.py` 
 when `then_view.jpg` aligns or a 2-panel comparison with `--now-photo`, falls back to Esri World Imagery when
 Google satellite tiles throttle, renders a compass/FOV dial (or site-precision radar), 24h daylight bar,
 confidence pills and scannable map QR code (dual Amap + Google Maps inside mainland China; Google Maps outside
-China), and withholds visitable coordinates and QR codes only when the gate says `studio-set`/`vfx` or when
-neither a verified camera pose nor a confirmed filming site exists.
+China). Supply the gate for this same case. Navigation and panorama links require verified public access.
+For a restricted place explain access and use a separately checked public viewpoint for any directions.
+
+## After delivering the card
+
+Keep each scene in its own folder. Read this run’s `explore.json` only after `card.py` succeeds.
+Deliver the card, comparison and evidence first. Use the user’s language.
+
+- For `["around"]`, offer **one** short invitation tied to the scene, e.g. “想原地转 180°，看看极乐寺站对面吗？”
+  Wait for a positive reply such as “好”, “按推荐来” or “yes” before loading more imagery.
+- For an explicit request like “看看摄影机背后”, show [Beyond the frame](references/explore.md)
+  directly once the current scene qualifies. Reuse the matched panorama ID and capture date.
+- For `[]`, a card-only request, a decline or a completed follow-up, finish without another prompt.
+  Site pins and 3D solutions alone have no matching panorama. Private, restricted, unverified and
+  uncalibrated cases also end with the main result.
 
 ## Output
 
@@ -224,7 +237,7 @@ neither a verified camera pose nor a confirmed filming site exists.
 |---|---|
 | `scripts/doctor.py` | local & network diagnostics for kino-sleuth and vendored geo-sleuth |
 | `scripts/still.py` | frame clean-up and readings |
-| `scripts/film.py` | film identification, cross-language production facts, films-shot-here |
+| `scripts/film.py` | film identification and cross-language production facts |
 | `scripts/reframe.py` | camera pose by local panorama tile alignment (Google or Baidu) |
 | `scripts/_dino.py` | lazy-loaded DINOv2 semantic + dense-patch fallback matcher |
 | `scripts/site.py` | Tier-3 confirmed filming-site geocoder (`resolve`) and pinner (`pin`) |
@@ -233,6 +246,7 @@ neither a verified camera pose nor a confirmed filming site exists.
 | `scripts/lightmatch.py` | dates and times that reproduce the light |
 | `scripts/card.py` | the check-in card |
 | `scripts/route.py` | itinerary over several verified stills |
+| `scripts/around.py` | five bearings and an optional local sheet from a matched panorama |
 | `references/*.md` | method notes, including a worked example |
 | `tests/test_kino_sleuth.py` | offline unit tests covering all core modules |
 | `vendor/geo-sleuth/` | the upstream photo-geolocation skill, unmodified (MIT) |

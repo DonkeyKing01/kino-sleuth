@@ -17,6 +17,10 @@ S="$HERE/scripts"
 STILL="$CASE/still/frame.jpg"
 PY_BIN="$(command -v python3 || command -v python || echo "uv run python")"
 
+# A rerun may fail before either of these outputs is refreshed. Fail closed.
+printf '%s\n' '{"actions":[]}' > "$CASE/explore.json" || exit 1
+printf '%s\n' '{}' > "$CASE/setgate.json" || exit 1
+
 ALIGN=("$S/reframe.py" align "$STILL" --at "$AT" --radius "$RADIUS" --film-year "$YEAR"
        --still-json "$CASE/still/still.json" --out "$CASE/align.json")
 [ -n "$HEADING" ] && ALIGN+=(--heading "$HEADING" --spread "$SPREAD")
@@ -24,18 +28,19 @@ ALIGN=("$S/reframe.py" align "$STILL" --at "$AT" --radius "$RADIUS" --film-year 
 echo "== pose"; uv run "${ALIGN[@]}" || exit 1
 
 echo "== gate"
-CUE_ARGS=()
+GATE=("$S/setgate.py" --film "$CASE/film.json" --align "$CASE/align.json")
 if [ -f "$CASE/cues.txt" ]; then
   while IFS='|' read -r side weight text; do
     [ -z "${side:-}" ] && continue
-    CUE_ARGS+=(--cue "$text" --cue-side "$side" --cue-weight "$weight")
+    GATE+=(--cue "$text" --cue-side "$side" --cue-weight "$weight")
   done < "$CASE/cues.txt"
 fi
 ACCESS="$(cat "$CASE/access.txt" 2>/dev/null || echo unknown)"
-uv run "$S/setgate.py" --film "$CASE/film.json" --align "$CASE/align.json" "${CUE_ARGS[@]}" --access "$ACCESS" --out "$CASE/setgate.json" || true
+uv run "${GATE[@]}" --access "$ACCESS" --out "$CASE/setgate.json" || exit 1
 
 echo "== then/now"
-uv run "$S/thennow.py" "$STILL" --pose "$CASE/align.json" --film-year "$YEAR" --out "$CASE/thennow.json" || true
+THEN_OK=0
+uv run "$S/thennow.py" "$STILL" --pose "$CASE/align.json" --film-year "$YEAR" --out "$CASE/thennow.json" && THEN_OK=1
 
 echo "== light"
 LIGHT=("$S/lightmatch.py" --out "$CASE/light.json")
@@ -54,16 +59,18 @@ if [ -f "$CASE/tz.txt" ]; then
   TZ_VAL="$(tr -d '[:space:]' < "$CASE/tz.txt")"
   [ -n "$TZ_VAL" ] && LIGHT+=(--tz "$TZ_VAL")
 fi
-uv run "${LIGHT[@]}" || true
+LIGHT_OK=0
+uv run "${LIGHT[@]}" && LIGHT_OK=1
 
 echo "== card"
 CARD=("$S/card.py" --film "$CASE/film.json" --still "$CASE/still/still.json" --pose "$CASE/align.json"
-      --light "$CASE/light.json" --setgate "$CASE/setgate.json" --out "$CASE/card.png")
+      --setgate "$CASE/setgate.json" --explore-out "$CASE/explore.json" --out "$CASE/card.png")
+[ "$LIGHT_OK" = 1 ] && CARD+=(--light "$CASE/light.json")
 [ -f "$CASE/site.json" ] && CARD+=(--site "$CASE/site.json")
-if [ -f "$CASE/thennow.json" ] && $PY_BIN -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if not d.get("error") else 1)' "$CASE/thennow.json" 2>/dev/null; then
+if [ "$THEN_OK" = 1 ] && [ -f "$CASE/thennow.json" ] && $PY_BIN -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if not d.get("error") else 1)' "$CASE/thennow.json" 2>/dev/null; then
   CARD+=(--thennow "$CASE/thennow.json")
 fi
 [ -f "$CASE/notes.md" ] && CARD+=(--notes "$CASE/notes.md")
 [ -f "$CASE/scene.txt" ] && CARD+=(--scene "$(cat "$CASE/scene.txt")")
-uv run "${CARD[@]}" || true
+uv run "${CARD[@]}" || exit 1
 echo "== done: $CASE"
