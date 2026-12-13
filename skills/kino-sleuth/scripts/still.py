@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -59,21 +60,21 @@ def bar_runs(gray: np.ndarray) -> dict:
     """Rows/columns that are flat letterbox/pillarbox bars (near-black or uniform white/light screenshot margins)."""
     h, w = gray.shape
 
-    def run(flags: np.ndarray, axis_len: int) -> tuple[int, int]:
-        top = 0
-        while top < axis_len and flags[top]:
+    def is_bar(line: np.ndarray) -> bool:
+        mean = line.mean()
+        return (mean < 14 and line.std() < 8) or (mean > 242 and line.std() < 5)
+
+    def run(lines: np.ndarray) -> tuple[int, int]:
+        # Only consecutive edge lines can be bars. Avoid full-frame std temporaries.
+        top = bottom = 0
+        while top < len(lines) and is_bar(lines[top]):
             top += 1
-        bottom = 0
-        while bottom < axis_len - top and flags[axis_len - 1 - bottom]:
+        while bottom < len(lines) - top and is_bar(lines[-1 - bottom]):
             bottom += 1
         return top, bottom
 
-    r_mean, r_std = gray.mean(axis=1), gray.std(axis=1)
-    c_mean, c_std = gray.mean(axis=0), gray.std(axis=0)
-    row_bar = ((r_mean < 14) & (r_std < 8)) | ((r_mean > 242) & (r_std < 5))
-    col_bar = ((c_mean < 14) & (c_std < 8)) | ((c_mean > 242) & (c_std < 5))
-    top, bottom = run(row_bar, h)
-    left, right = run(col_bar, w)
+    top, bottom = run(gray)
+    left, right = run(gray.T)
     lim_r, lim_c = max(2, int(h * 0.012)), max(2, int(w * 0.012))
     return {"top": top if top >= lim_r else 0, "bottom": bottom if bottom >= lim_r else 0,
             "left": left if left >= lim_c else 0, "right": right if right >= lim_c else 0}
@@ -196,12 +197,19 @@ def grain_reading(rgb: np.ndarray) -> dict:
     blur = cv2.GaussianBlur(g, (0, 0), 4)
     h, w = hp.shape
     bs = 24
-    blocks = [(float(np.abs(hp[y:y + bs, x:x + bs]).mean()), float(blur[y:y + bs, x:x + bs].std()))
-              for y in range(0, h - bs, bs) for x in range(0, w - bs, bs)]
-    if not blocks:
+    # Match range(0, length - bs, bs), including its strict far-edge cutoff.
+    ny, nx = (h - 1) // bs, (w - 1) // bs
+    if not ny or not nx:
         return {"sigma": 0.0, "reading": "unreadable"}
-    flat = sorted(blocks, key=lambda b: b[1])[: max(1, len(blocks) // 5)]
-    sigma = float(np.median([b[0] for b in flat]) * 1.4826)
+
+    def blocks(a: np.ndarray) -> np.ndarray:
+        grid = a[:ny * bs, :nx * bs].reshape(ny, bs, nx, bs)
+        return grid.transpose(0, 2, 1, 3).reshape(ny * nx, bs * bs)
+
+    texture = blocks(blur).std(axis=1)
+    flat = np.argsort(texture, kind="stable")[:max(1, len(texture) // 5)]
+    residual = np.abs(blocks(hp)[flat]).mean(axis=1)
+    sigma = float(np.median(residual.astype(np.float64)) * 1.4826)
     if sigma < 1.0:
         reading = "clean (digital frame, screenshot, or a heavily denoised scan)"
     elif sigma < 3.0:
@@ -278,8 +286,8 @@ def clean(image: Path, out_dir: Path, masks: list[tuple[int, int, int, int]], su
     if x1 - x0 < 64 or y1 - y0 < 64:
         x0, y0, x1, y1 = 0, 0, W, H
         bars = {"top": 0, "bottom": 0, "left": 0, "right": 0}
-    frame = Image.fromarray(rgb[y0:y1, x0:x1])
-    frgb = np.asarray(frame)
+    frgb = rgb[y0:y1, x0:x1]
+    frame = im if (x0, y0, x1, y1) == (0, 0, W, H) else im.crop((x0, y0, x1, y1))
     fh, fw = frgb.shape[:2]
 
     if no_sub:
@@ -302,19 +310,21 @@ def clean(image: Path, out_dir: Path, masks: list[tuple[int, int, int, int]], su
         fm.append([band["x0"], band["y0"], band["x1"], band["y1"]])
     fm.sort(key=lambda b: (b[1], b[0]))
 
-    match = frgb.copy()
-    for a, b, c, d in fm:
-        region = frgb[b:d, a:c]
-        if region.size == 0:
-            continue
-        fill = np.median(region.reshape(-1, 3), axis=0).astype(np.uint8)
-        match[b:d, a:c] = fill
-    frame.save(out_dir / "frame.jpg", quality=93)
-    Image.fromarray(match).save(out_dir / "frame_match.jpg", quality=93)
+    frame_path = out_dir / "frame.jpg"
+    frame.save(frame_path, quality=93)
+    if fm:
+        match = frgb.copy()
+        for a, b, c, d in fm:
+            region = frgb[b:d, a:c]
+            if region.size:
+                match[b:d, a:c] = np.median(region.reshape(-1, 3), axis=0).astype(np.uint8)
+        Image.fromarray(match).save(out_dir / "frame_match.jpg", quality=93)
+    else:
+        shutil.copyfile(frame_path, out_dir / "frame_match.jpg")
     if band and band["y0"] >= 32:
         frame.crop((0, 0, fw, band["y0"])).save(out_dir / "frame_nosub.jpg", quality=93)
     else:
-        frame.save(out_dir / "frame_nosub.jpg", quality=93)
+        shutil.copyfile(frame_path, out_dir / "frame_nosub.jpg")
     grid_image(frame).save(out_dir / "frame_grid.jpg", quality=88)
 
     aspect = fw / fh

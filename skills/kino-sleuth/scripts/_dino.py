@@ -232,18 +232,26 @@ def cmd_rank_views(args) -> None:
     skip = [tuple(float(v) for v in s.split(",")) for s in (args.skip or [])]
     focus = [tuple(float(v) for v in s.split(",")) for s in (getattr(args, "focus", None) or [])]
     views_meta = json.loads(Path(args.views_json).read_text(encoding="utf-8"))
-    imgs = []
-    valid_meta = []
+    # Keep only one batch of decoded views and their tensors in memory. The
+    # small global vectors preserve input order and the original median/ranking.
+    q_crops = matcher.multi_crop_global(still, focus=focus)  # (C, D)
+    batch_size = 16
+    batch, embeddings, valid_meta = [], [], []
     for item in views_meta:
         im = _vendor.imread_unicode(item["file"])
-        if im is not None:
-            imgs.append(im)
-            valid_meta.append(item)
-    if not imgs:
+        if im is None:
+            continue
+        valid_meta.append(item)
+        batch.append(im)
+        if len(batch) == batch_size:
+            embeddings.append(matcher.extract_batch_global(batch, batch=batch_size))
+            batch.clear()
+    if batch:
+        embeddings.append(matcher.extract_batch_global(batch, batch=batch_size))
+        batch.clear()
+    if not valid_meta:
         raise SystemExit("no readable candidate views")
-
-    q_crops = matcher.multi_crop_global(still, focus=focus)  # (C, D)
-    v_globs = matcher.extract_batch_global(imgs)  # (N, D)
+    v_globs = np.concatenate(embeddings, axis=0)  # (N, D)
     sims = (v_globs @ q_crops.T).max(axis=1)  # (N,)
     med_sim = float(np.median(sims))
     order = np.argsort(-sims)
@@ -254,7 +262,9 @@ def cmd_rank_views(args) -> None:
     for rank, idx in enumerate(order[: args.top]):
         idx_i = int(idx)
         item = valid_meta[idx_i]
-        im = imgs[idx_i]
+        im = _vendor.imread_unicode(item["file"])
+        if im is None:  # File removed between the global and dense passes.
+            continue
         pb, gb = matcher.extract_one(im, max_patches=args.patches)
         m = match_dense_patches(pa, ga, (Wa, Ha), pb, gb, (im.shape[1], im.shape[0]),
                                 skip_a=skip, focus_a=focus, sim_thr=args.sim_thr)
@@ -267,7 +277,7 @@ def cmd_rank_views(args) -> None:
     # Sort by combined semantic-geometric strength: valid homography inliers weighted by patch similarity & crop_sim
     rows.sort(key=lambda r: (-(r["inliers"] * r["mean_inlier_sim"] * max(0.2, r["crop_sim"])) if r["H"] else 0.0,
                              -r["crop_sim"]))
-    out = {"median_crop_sim": round(med_sim, 4), "total_views": len(imgs), "top": rows}
+    out = {"median_crop_sim": round(med_sim, 4), "total_views": len(valid_meta), "top": rows}
     Path(args.out).write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
@@ -346,6 +356,10 @@ def main() -> None:
     apairs.add_argument("--sim-thr", type=float, default=0.58)
     apairs.add_argument("--out", type=Path, required=True)
 
+    # reframe.py and thennow.py append --proxy after the subcommand. Keep
+    # supporting the global option as well, even when the subparser omits it.
+    for parser in (rv, apair, apairs):
+        parser.add_argument("--proxy", default=argparse.SUPPRESS, help=_vendor.PROXY_HELP)
     args = ap.parse_args()
     {"rank-views": cmd_rank_views, "align-pair": cmd_align_pair, "align-pairs": cmd_align_pairs}[args.cmd](args)
 

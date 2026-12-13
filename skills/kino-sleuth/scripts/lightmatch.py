@@ -71,6 +71,8 @@ def main() -> None:
     ap.add_argument("--tz")
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(_vendor.neg_coords(sys.argv[1:]))
+    if args.step_days <= 0 or args.step_min <= 0:
+        ap.error("--step-days and --step-min must both be positive")
 
     lat = lon = heading = None
     if args.pose:

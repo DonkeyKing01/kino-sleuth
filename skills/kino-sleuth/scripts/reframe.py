@@ -87,9 +87,13 @@ def fetch_equirect(pid: str, zoom: int, proxy: str | None, cache: Path) -> np.nd
     for z in range(zoom, 1, -1):
         d = cache / f"{pid}_z{z}"
         out = d / "pano.jpg"
-        if out.exists() and out.stat().st_size > 15000:
+        if out.exists():
             img = _vendor.imread_unicode(str(out))
-            if img is not None:
+            # The empty-zoom marker written below is much smaller than a pano.
+            # Only trust the exact black thumbnail, not an arbitrary short file.
+            if img is not None and img.shape[:2] == (64, 128) and not img.any():
+                continue
+            if img is not None and out.stat().st_size > 15000:
                 trimmed = _trim_gsv_padding(img)
                 if trimmed is not None:
                     if trimmed.shape != img.shape:
@@ -324,18 +328,18 @@ def project(equi: np.ndarray, heading: float, pitch: float, hfov: float, w: int,
     f = (w / 2.0) / math.tan(math.radians(hfov) / 2.0)
     u = np.arange(w, dtype=np.float32) - (w - 1) / 2.0
     v = np.arange(h, dtype=np.float32) - (h - 1) / 2.0
-    x, y = np.meshgrid(u / f, -v / f)
-    z = np.ones_like(x)
+    # Pitch depends on rows only. Broadcast against the columns at the yaw step.
+    x, y = (u / f)[None, :], (-v / f)[:, None]
     cp, sp = math.cos(math.radians(pitch)), math.sin(math.radians(pitch))
-    y2 = y * cp + z * sp
-    z2 = -y * sp + z * cp
+    y2 = y * cp + sp
+    z2 = -y * sp + cp
     ch, sh = math.cos(math.radians(heading)), math.sin(math.radians(heading))
     east = x * ch + z2 * sh
     north = -x * sh + z2 * ch
     lon = np.arctan2(east, north)
     lat = np.arctan2(y2, np.hypot(east, north))
-    map_x = ((lon / (2 * math.pi) + 0.5) * W - 0.5).astype(np.float32)
-    map_y = ((0.5 - lat / math.pi) * H - 0.5).astype(np.float32)
+    map_x = (lon / (2 * math.pi) + 0.5) * W - 0.5
+    map_y = (0.5 - lat / math.pi) * H - 0.5
     return cv2.remap(equi, map_x, map_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
 
 
@@ -640,11 +644,76 @@ def _rootsift(des: np.ndarray | None) -> np.ndarray | None:
     return np.sqrt(d)
 
 
+def add_sift_backend(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--sift-backend", choices=("auto", "opencv", "blas"), default="auto",
+                        help="RootSIFT distance engine: auto uses BLAS with Apple Accelerate, OpenCV elsewhere")
+
+
+def _use_blas(backend: str) -> bool:
+    if backend != "auto":
+        return backend == "blas"
+    # Other BLAS builds may spawn a thread pool per search worker. Keep their
+    # existing OpenCV path unless explicitly requested. Older NumPy has no dicts mode.
+    if sys.platform != "darwin":
+        return False
+    try:
+        config = np.show_config(mode="dicts")
+    except (TypeError, AttributeError):
+        return False
+    return (config or {}).get("Build Dependencies", {}).get("blas", {}).get("name") == "accelerate"
+
+
+def _ratio_pairs(query: np.ndarray, train: np.ndarray, matcher, use_blas: bool) -> list[tuple[int, int]]:
+    """Exact two-neighbour RootSIFT ratio test, in query order for reproducible RANSAC."""
+    ratio = 0.78
+
+    def opencv(rows):
+        return [(a.queryIdx, a.trainIdx) for a, b in matcher.knnMatch(rows, train, k=2)
+                if a.distance < ratio * b.distance]
+
+    if len(train) < 2 or not len(query):
+        return []
+    if not use_blas:
+        return opencv(query)
+
+    # ||q - t||² = ||q||² + ||t||² - 2 q·t. Only materialise a 128-row
+    # tile (~2 MiB for 4000 train features), never the full pairwise matrix.
+    q2 = np.einsum("ij,ij->i", query, query)
+    t2 = np.einsum("ij,ij->i", train, train)
+    nearest = np.empty(len(query), dtype=np.intp)
+    gap = np.empty(len(query), dtype=np.float32)
+    for start in range(0, len(query), 128):
+        block = slice(start, start + 128)
+        distances = query[block] @ train.T
+        distances *= -2.0
+        distances += t2
+        rows = np.arange(len(distances))
+        idx = distances.argmin(axis=1)
+        nearest[block] = idx
+        first = distances[rows, idx] + q2[block]
+        distances[rows, idx] = np.inf
+        second = distances.min(axis=1) + q2[block]
+        gap[block] = first - ratio ** 2 * second
+
+    # Unit-length, 128-component float32 descriptors: recheck close calls
+    # (including coincident descriptors) with the original L2 implementation.
+    accepted = gap < 0
+    boundary = np.flatnonzero(np.abs(gap) <= 1e-4)
+    if len(boundary):
+        accepted[boundary] = False
+        for i, j in opencv(query[boundary]):
+            accepted[boundary[i]] = True
+            nearest[boundary[i]] = j
+    hits = np.flatnonzero(accepted)
+    return list(zip(hits.tolist(), nearest[hits].tolist()))
+
+
 class Still:
     """The still prepared once: CLAHE grey, RootSIFT keypoints outside the skip boxes."""
 
     def __init__(self, path: Path, skip: list[tuple[float, float, float, float]], max_side: int = 960,
-                 focus: list[tuple[float, float, float, float]] | None = None):
+                 focus: list[tuple[float, float, float, float]] | None = None, sift_backend: str = "auto"):
+        self.use_blas = _use_blas(sift_backend)
         img = _vendor.imread_unicode(str(path))
         if img is None:
             raise SystemExit(f"cannot read {path}")
@@ -696,12 +765,11 @@ class Still:
         des = _rootsift(raw_des)
         if des is None or self.des is None or len(kp) < 8 or len(self.kp) < 8:
             return 0, 0, 0.0, 0.0, 0.0, None
-        m = matcher.knnMatch(self.des, des, k=2)
-        good = [pair[0] for pair in m if len(pair) == 2 and pair[0].distance < 0.78 * pair[1].distance]
+        good = _ratio_pairs(self.des, des, matcher, self.use_blas)
         if len(good) < 8:
             return 0, len(good), 0.0, 0.0, 0.0, None
-        src = np.float32([self.kp[x.queryIdx].pt for x in good])
-        dst = np.float32([kp[x.trainIdx].pt for x in good])
+        src = np.float32([self.kp[i].pt for i, _ in good])
+        dst = np.float32([kp[j].pt for _, j in good])
         H, inl = cv2.findHomography(src, dst, cv2.RANSAC, 5.0)
         if H is None or inl is None:
             return 0, len(good), 0.0, 0.0, 0.0, None
@@ -1179,7 +1247,7 @@ def cmd_align(args) -> None:
     if args.still_json:
         sj = json.loads(Path(args.still_json).read_text(encoding="utf-8"))
         skip += [tuple(b) for b in sj.get("skip_boxes_frac", [])]
-    still = Still(args.still, skip, max_side=args.max_side, focus=focus or None)
+    still = Still(args.still, skip, max_side=args.max_side, focus=focus or None, sift_backend=args.sift_backend)
     if not still.kp:
         raise SystemExit("no keypoints in the still after masking; check --skip boxes")
     source = make_source(args.engine, center[0], center[1], proxy, cache, args.zoom)
@@ -1469,6 +1537,7 @@ def main() -> None:
                    help="auto picks Baidu inside mainland China and Google elsewhere")
     a.add_argument("--coarse-mode", default="auto", choices=["auto", "grid"],
                    help="auto uses wide tangent views + closed-form homography recovery (fast); grid is brute-force")
+    add_sift_backend(a)
     a.add_argument("--matcher", default="auto", choices=["auto", "sift", "dino"],
                    help="auto runs fast RootSIFT first and falls back to DINOv2 semantic-patch matching if SIFT < 15 inliers")
     a.add_argument("--include-tunnels", action="store_true",

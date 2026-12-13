@@ -208,7 +208,7 @@ def realign(still: reframe.Still, source, pano: dict, cap: dict, pose: dict, wor
             "view": view}
 
 
-def pair_inliers(a: np.ndarray, b: np.ndarray) -> tuple[int, np.ndarray | None]:
+def pair_inliers(a: np.ndarray, b: np.ndarray, sift_backend: str = "auto") -> tuple[int, np.ndarray | None]:
     """RootSIFT + RANSAC between two views of the same place; returns validated inliers and homography a->b."""
     s = cv2.SIFT_create(nfeatures=3000)
     ga, gb = cv2.cvtColor(a, cv2.COLOR_BGR2GRAY), cv2.cvtColor(b, cv2.COLOR_BGR2GRAY)
@@ -217,12 +217,11 @@ def pair_inliers(a: np.ndarray, b: np.ndarray) -> tuple[int, np.ndarray | None]:
     da, db = reframe._rootsift(da), reframe._rootsift(db)
     if da is None or db is None or len(ka) < 8 or len(kb) < 8:
         return 0, None
-    m = cv2.BFMatcher(cv2.NORM_L2).knnMatch(da, db, k=2)
-    good = [x[0] for x in m if len(x) == 2 and x[0].distance < 0.78 * x[1].distance]
+    good = reframe._ratio_pairs(da, db, cv2.BFMatcher(cv2.NORM_L2), reframe._use_blas(sift_backend))
     if len(good) < 8:
         return 0, None
-    src = np.float32([ka[x.queryIdx].pt for x in good])
-    dst = np.float32([kb[x.trainIdx].pt for x in good])
+    src = np.float32([ka[i].pt for i, _ in good])
+    dst = np.float32([kb[j].pt for _, j in good])
     H, inl = cv2.findHomography(src, dst, cv2.RANSAC, 5.0)
     if H is None or inl is None:
         return 0, None
@@ -325,7 +324,7 @@ def run_photo_mode(args) -> None:
     if args.still_json and args.still_json.exists():
         sj = json.loads(args.still_json.read_text(encoding="utf-8"))
         skip = [tuple(b) for b in sj.get("skip_boxes_frac", [])]
-    still = reframe.Still(args.still, skip, max_side=960)
+    still = reframe.Still(args.still, skip, max_side=960, sift_backend=args.sift_backend)
     now_bgr = _vendor.imread_unicode(str(args.now_photo))
     if now_bgr is None:
         raise SystemExit(f"cannot read --now-photo {args.now_photo}")
@@ -464,6 +463,7 @@ def main() -> None:
     ap.add_argument("--zoom", type=int, default=3)
     ap.add_argument("--width", type=int, default=1280)
     ap.add_argument("--workers", type=int, default=8)
+    reframe.add_sift_backend(ap)
     ap.add_argument("--no-dino", action="store_true", help="disable DINOv2 fallback when SIFT fails to align")
     ap.add_argument("--proxy", default=None, help=_vendor.PROXY_HELP)
     ap.add_argument("--out", type=Path, required=True)
@@ -484,7 +484,7 @@ def main() -> None:
                          "a then/now comparison at a pose nobody trusts would be a picture of the wrong place. "
                          "Reconsider the spot, widen the search, run setgate.py, or pass --now-photo for a pedestrian spot.")
     skip = [tuple(b) for b in pose.get("skip_boxes_frac", [])]
-    still = reframe.Still(args.still, skip, max_side=960)
+    still = reframe.Still(args.still, skip, max_side=960, sift_backend=args.sift_backend)
     cache = _vendor.cache_dir("gsv")
     engine = pose.get("engine", "gsv")
     picks = pick_captures(pose, args.film_year, args.radius, args.proxy)
@@ -538,7 +538,7 @@ def main() -> None:
     heat = None
     if "then" in results:
         m["still_vs_then_inliers"] = results["then"]["inliers"]
-        n, H = pair_inliers(results["then"]["view"], results["now"]["view"])
+        n, H = pair_inliers(results["then"]["view"], results["now"]["view"], args.sift_backend)
         m["then_vs_now_inliers"] = n
         cm_method = "sift" if (n >= 15 and H is not None) else "none"
         if cm_method == "none" and not args.no_dino:
