@@ -814,4 +814,5 @@ def test_sift_ratio_backends_agree_with_duplicate_descriptors():
 
 
 if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__, "-v"]))
+    cases = sorted(Path(__file__).parent.glob("*_cases.py"))
+    raise SystemExit(pytest.main([__file__, *map(str, cases), "-v"]))

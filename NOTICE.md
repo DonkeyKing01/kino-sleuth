@@ -30,6 +30,9 @@ Everything outside `vendor/` is new work by the kino-sleuth contributors and is 
 | `scripts/lightmatch.py` | Dates, golden hours and sun windows that reproduce the still's lighting |
 | `scripts/card.py` | Dynamic-height check-in card for a fan visiting the spot |
 | `scripts/route.py` | Walking itinerary across several verified stills of one film |
+| `scripts/around.py` | Five directions and local reprojection from one verified panorama |
+| `scripts/nearby.py`, `scripts/_walk.py` | Local scene library, nearby discovery, visit planning and SVG rendering |
+| `data/public-scenes.json` | Starter catalogue with film and coordinate sources attached to each record |
 | `references/*.md` | Method notes and worked examples |
 | `tests/test_kino_sleuth.py` | Offline unit tests covering all core modules |
 | `tools/random_stills.py` | Validation harness: seeded random stills for end-to-end tests (not part of the fan workflow) |
@@ -48,3 +51,14 @@ Google Street View and satellite tiles, Esri World Imagery, Baidu image search /
 the same access patterns as upstream geo-sleuth. Optional DINOv2 fallback reuses `facebook/dinov2-small`
 already cached by vendored `match.py`. Movie stills are copyrighted by their owners; this skill analyses
 stills the user supplies and never redistributes them.
+
+### Exploration examples
+
+The kino-sleuth contributors created the [English](docs/cases/04-gokurakuji-en.svg) and
+[Chinese](docs/cases/04-gokurakuji-zh.svg) direction diagrams and the [English](docs/cases/05-central-en.svg)
+and [Chinese](docs/cases/05-central-zh.svg) route diagrams. These four original SVGs are released
+under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The files are their own sources.
+The direction diagrams use bearings from the local alignment. The route diagrams come from
+[`_walk.py`](skills/kino-sleuth/scripts/_walk.py) and [sourced public site records](skills/kino-sleuth/data/public-scenes.json).
+The new cases link to third-party imagery and walking directions on Google Maps. Those providers
+retain their rights to the linked content.

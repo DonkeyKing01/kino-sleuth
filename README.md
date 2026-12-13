@@ -2,7 +2,7 @@
 
 # 🎬 kino-sleuth
 
-**An agent skill that finds where a movie still was shot, how the camera stood, and what the spot looks like today — built on [geo-sleuth](https://github.com/Oldcircle/geo-sleuth).**
+**Start with a movie still to find the camera and get a check-in card. Start with a landmark to plan a film walk. Built on [geo-sleuth](https://github.com/Oldcircle/geo-sleuth).**
 
 <p align="center">
   <a href="README.md"><img alt="English" src="https://img.shields.io/badge/English-1f6feb?style=flat-square"></a>
@@ -46,14 +46,20 @@ Pick your agent(s) when prompted (Codex, Claude Code, Cursor, Gemini CLI, OpenCo
 
 ```bash
 uv run skills/kino-sleuth/scripts/doctor.py --network     # check tools, tzdata, browser, Wikipedia, Wikidata, GSV, Baidu, Esri & Overpass
-uv run skills/kino-sleuth/tests/test_kino_sleuth.py       # 45 offline tests (zero network required)
+uv run skills/kino-sleuth/tests/test_kino_sleuth.py       # 88 offline tests (zero network required)
 ```
 
-Then ask your agent:
+### Start with a still or a place
 
-> where was this movie scene shot, how did the camera stand, and what does it look like now?
+| Ask your agent | What you get |
+|---|---|
+| Attach a still. “Where was this shot? I'd love to visit.” | The location, precision and check-in card first. A matched panorama adds the bearing, then/now comparison and lighting tips. |
+| After the card, reply “Yes, go ahead.” | [Beyond the frame](#explore) shows the film direction, reverse, left, right and ultra-wide views from one panorama. |
+| “I'm at Central MTR in Hong Kong. Give me a one-hour Wong Kar-wai walk.” | [Nearby](#nearby) starts directly with verified stops, sources, visit order and walking directions. |
 
-The agent reads `SKILL.md`, runs the scripts, and returns the filming place, camera coordinates and bearing, a then/now comparison, sun and golden-hour windows, and a Bento check-in card (`card.png`) with a scannable map QR code.
+After a verified public check-in, the agent asks once. A matched panorama makes looking behind the camera the first suggestion. A venue or 3D solution alone prompts a nearby search. Say “nearby” to switch or “both” to look around first. A card-only request, restricted access, a set or insufficient evidence ends the interaction at the result.
+
+Extra imagery and nearby searches wait for your reply. See the [interaction and command guide](skills/kino-sleuth/references/explore.md).
 
 `card.py` and `thennow.py` save lossless PNGs with standard compression by default. Add `--compact-png` to spend more time reducing file size while preserving the same pixels.
 
@@ -68,7 +74,7 @@ The agent reads `SKILL.md`, runs the scripts, and returns the filming place, cam
 
 ## Cases
 
-Three classic films across the US, Hong Kong, and Japan — demonstrating street-view alignment across 18 years, rooftop 3D landmark resection beyond Street View, and metre-level historical triple-lock:
+The first three cases cover still identification. Jump to [turning around at Gokurakuji](#explore) or [starting a film walk at Central](#nearby).
 
 <table>
 <tr>
@@ -146,6 +152,45 @@ A 1.85 flat widescreen exterior from Hirokazu Kore-eda's *Our Little Sister* (�
 <img src="docs/cases/03-our-little-sister-card-en.png" width="760" alt="Our Little Sister (2015) Bento check-in card"><br>
 <sub>English Bento check-in card for Gokurakuji Station (<code>±1 m</code> spread, 286° W compass dial, Kamakura golden-hour bar, QR code).</sub>
 </div>
+
+<a id="explore"></a>
+
+### 4. Beyond the frame · What was behind the camera in Our Little Sister?
+
+> **You**　Where was this shot taken?<br>
+> **Kino**　Gokurakuji Station in Kamakura. Your card and then/now comparison are above. **Want to turn 180° and see what faces the station?** You can also say “nearby” to find other locations.<br>
+> **You**　Yes, go ahead.<br>
+> **Kino**　The station sign and red postbox are in front of you. Turn around and a row of colourful notices lines the wall. The arrows on the blue and yellow signs point in opposite directions.
+
+[Film direction](https://www.google.com/maps/@?api=1&map_action=pano&pano=UQetsn-flX-EhIX3fz7qGA&viewpoint=35.309177%2C139.528906&heading=280.9&pitch=4.2&fov=48.8)　·　[Turn 180°](https://www.google.com/maps/@?api=1&map_action=pano&pano=UQetsn-flX-EhIX3fz7qGA&viewpoint=35.309177%2C139.528906&heading=100.9&pitch=0&fov=90)　·　[Left](https://www.google.com/maps/@?api=1&map_action=pano&pano=UQetsn-flX-EhIX3fz7qGA&viewpoint=35.309177%2C139.528906&heading=190.9&pitch=0&fov=90)　·　[Right](https://www.google.com/maps/@?api=1&map_action=pano&pano=UQetsn-flX-EhIX3fz7qGA&viewpoint=35.309177%2C139.528906&heading=10.9&pitch=0&fov=90)　·　[Ultra wide](https://www.google.com/maps/@?api=1&map_action=pano&pano=UQetsn-flX-EhIX3fz7qGA&viewpoint=35.309177%2C139.528906&heading=280.9&pitch=4.2&fov=100)
+
+![Five bearings and visible details at Gokurakuji Station](docs/cases/04-gokurakuji-en.svg)
+
+Open the links to explore the same **April 2015** Google panorama. This run matched the thumbnail from case 3 with the station as a starting point. The film direction is 280.9° and the reverse is 100.9°. The diagram previews the five-view image you get locally. The observations describe the capture date. Maps may switch dates when a panorama expires.
+
+Try the Chicago corner from *The Dark Knight* too. Look back from the matched positions in [May 2009](https://www.google.com/maps/@?api=1&map_action=pano&pano=O2EaosImAf-LAiNyXZc3kA&viewpoint=41.876814%2C-87.635212&heading=261.3&pitch=0&fov=90) and [October 2026](https://www.google.com/maps/@?api=1&map_action=pano&pano=zP1gznr319x7bjAB8ZBJJA&viewpoint=41.876838%2C-87.635190&heading=259.2&pitch=0&fov=90).
+
+<a id="nearby"></a>
+
+### 5. Nearby · A Chungking Express walk from Central MTR
+
+> **You**　I'm at Central MTR in Hong Kong. I have an hour from 3 pm to visit Wong Kar-wai locations.<br>
+> **Kino**　Walk to [Lan Kwai Fong](https://en.wikipedia.org/wiki/Chungking_Express#Production), visit the [Mid-Levels Escalator](https://www.discoverhongkong.com/eng/place-to-go/travel.guide-central-mid-levels-escalator.html), then head to [Graham Street Market](https://www.discoverhongkong.com/tc/themed-travel/hong-kong-good-take/love.html). All three appear in *Chungking Express*. Allow ten minutes at each stop and finish around 3:52 pm.
+
+[Open walking directions](https://www.google.com/maps/dir/?api=1&travelmode=walking&origin=22.281600%2C114.159000&destination=22.283306%2C114.153833&waypoints=22.280861%2C114.155706%7C22.281010%2C114.152510). Maps showed 1.3 km and 22 minutes on foot in this check, or **52 minutes** one way including stops. The preliminary plan below uses straight-line distances. Crossings, hills and detours add time.
+
+![Three stops from Central MTR, 967 m in straight lines and an estimated 44 minutes including stops](docs/cases/05-central-en.svg)
+
+These are public filming sites. Clear the director filter to see *The Dark Knight* at the same escalator, counted as one stop. Filter by director, actor or release year, or save verified scenes locally. Online leads stay separate. Only the [verified sample](skills/kino-sleuth/data/public-scenes.json) and the local records you specify enter the walk.
+
+<details>
+<summary>Reproduce the route offline from the repository root</summary>
+
+```bash
+uv run skills/kino-sleuth/scripts/nearby.py search --at 22.2816,114.159 --director "Wong Kar-wai" --minutes 60 --start 2026-12-13T15:00+08:00 --lang en --offline --map walk.svg --out nearby.json
+```
+
+</details>
 
 ---
 
@@ -233,6 +278,10 @@ flowchart LR
   S --> H
   H --> I["thennow.py<br/>historical vs latest capture · or --now-photo"]
   I --> J["lightmatch.py · card.py · route.py<br/>golden hour · EN/ZH Bento card · walking route"]
+  J -.-> K["One optional question after delivery"]
+  K -.-> L["around.py · beyond the frame"]
+  K -.-> M["nearby.py · film locations and walks"]
+  N["Landmark or map pin"] --> M
 ```
 
 | Layer | Who | Tools |
@@ -259,7 +308,9 @@ flowchart LR
 | Real location vs studio set vs VFX vs hybrid gate (`nearest_pano_dist_m` coverage separation + `visitable_status`) | `setgate.py` |
 | Historical vs latest street-view comparison + change map (with DINOv2 pair alignment) and pedestrian `--now-photo` mode | `thennow.py` |
 | Matching sun-azimuth dates, sunrise/sunset, morning & evening golden hours (accepts `align.json`, `pose.py` JSON, or heading-optional `site.json`) | `lightmatch.py` |
-| Bento-grid EN/ZH check-in card (`--lang auto|en|zh`): 3× vector compass/FOV dial, 24h daylight bar, confidence pills, scannable QR navigation (Amap + Google in mainland China; Google outside China) | `card.py` |
+| Bento-grid EN/ZH check-in card (`--lang auto|en|zh`): 3× vector compass/FOV dial, 24h daylight bar, confidence pills, QR navigation for verified public stops (Amap + Google in mainland China; Google outside China) | `card.py` |
+| Beyond the frame, five views of one matched panorama and directional links | `around.py` |
+| Nearby filming locations, local collection, timed walks and SVG route maps | `nearby.py` |
 | Multi-still walking itinerary with unverified-pose filtering, adaptive satellite wedges, Google Maps & Amap links | `route.py` |
 | End-to-end runner (`tools/run_case.sh`) and seeded random-still validation harness (`tools/random_stills.py`) | `tools/` |
 
@@ -294,7 +345,7 @@ Before adding the lazy DINOv2 fallback, legacy GSV padding trim, Baidu tunnel fi
 |---|---|---|
 | Baidu local tile solver (`qt=pdata`) | Shanghai North Suzhou Creek Rd truth `100°/0°/60°` & `250°/+5°/45°` | Recovered **`100°/0°/60°`** (1,347 inl, 28.7 s) & **`251°/+4°/45°`** (1,432 inl, 30.8 s) |
 | Legacy 2008 GSV padding trim | May 2008 Chicago pano `240w8twzjMypFFbNHBIYUQ` (`3328×1664` in `4096×2048`) | North calibration inliers **242 → 1,646** (6.8×); zero black `zoom=4` renders |
-| Offline test suite | `uv run skills/kino-sleuth/tests/test_kino_sleuth.py` (clean-room directory) | **35 / 35 passed** (~3 s, zero network, includes Chinese Windows temp-path, `tzdata`, Codex metadata & QR tests) |
+| Offline suite | `uv run skills/kino-sleuth/tests/test_kino_sleuth.py` | **88 / 88 passed**, including follow-up eligibility, bearings, filters, deduplication and timed walks |
 | Cross-hemisphere & HK/CN routing | Sydney `-33.8568,151.2153`, Hong Kong → GSV + Google QR, Shanghai → Baidu + dual Amap/Google QR | All passed cleanly |
 
 ## Requirements and setup
@@ -343,5 +394,7 @@ Issues and pull requests are welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md
 ## License
 
 MIT License — see [`LICENSE`](LICENSE) and [`NOTICE.md`](NOTICE.md) (preserving both `Oldcircle` and `kino-sleuth` copyright notices).
+
+The [original English and Chinese SVGs](docs/cases/) for cases 4 and 5 are by the kino-sleuth contributors, released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Street View links open Google Maps.
 
 <sub>**Responsible use:** Respect private property, residents, and on-site photography rules when visiting any filming location.</sub>

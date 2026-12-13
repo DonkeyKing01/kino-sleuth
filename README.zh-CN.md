@@ -2,7 +2,7 @@
 
 # 🎬 kino-sleuth
 
-**一个面向影迷的 Agent Skill：从一张电影剧照出发，定位拍摄地点与机位角度、生成今昔对比与 Bento 打卡卡——基于 [geo-sleuth](https://github.com/Oldcircle/geo-sleuth) 构建。**
+**发一张剧照，找到机位，拿到打卡卡。给一个地标，跟着电影去散步。基于 [geo-sleuth](https://github.com/Oldcircle/geo-sleuth) 构建。**
 
 <p align="center">
   <a href="README.md"><img alt="English" src="https://img.shields.io/badge/English-dbeafe?style=flat-square"></a>
@@ -46,14 +46,20 @@ npx skills add DonkeyKing01/kino-sleuth
 
 ```bash
 uv run skills/kino-sleuth/scripts/doctor.py --network     # 检查本地工具、tzdata、浏览器及各公网端点连通性
-uv run skills/kino-sleuth/tests/test_kino_sleuth.py       # 45 项离线测试（无需联网）
+uv run skills/kino-sleuth/tests/test_kino_sleuth.py       # 88 项离线测试（无需联网）
 ```
 
-然后把你截图的电影画面交给 Agent，直接说：
+### 从剧照或地点开始
 
-> 帮我查一下这幕电影是在哪拍的、机位怎么站，顺便和现在的实景对比一下
+| 你可以这样说 | 你会拿到什么 |
+|---|---|
+| 发剧照，问「这幕在哪儿拍的？我想去打卡。」 | 先交付拍摄地点、定位精度和打卡卡。能对齐街景时，附上机位朝向、今昔对比和拍摄光线建议。 |
+| 拿到卡后说「好，按推荐来」 | [镜头之外](#explore)用同一张全景展示电影方向、身后、左右和超广角。 |
+| 直接说「在香港中环站，想用一小时走一趟王家卫的取景地。」 | [反向圣地巡礼](#nearby)直接给出已核实的地点、出处、停留顺序和步行导航。 |
 
-Agent 会读取 `SKILL.md` 并串联全部脚本，返回精确坐标（WGS84）、朝向、俯仰、等效焦段、今昔对比拼图、复现光线的最佳时段，以及一张带矢量罗盘仪、日光条和扫码导航二维码的 Bento 打卡卡（`card.png`）。
+公开且已核实的地点，交卡后只问一次。匹配到街景时优先推荐转身看，只有场址或三维机位时推荐搜附近。回复「附近」可直接切换，「都要」会先看再走。「只要卡片」、受限地点、棚拍或证据不足时，交付结果即结束。
+
+等你回复后才加载额外街景或搜索附近。详见[交互与命令](skills/kino-sleuth/references/explore.md)。
 
 `card.py` 和 `thennow.py` 默认使用标准压缩保存无损 PNG。加上 `--compact-png` 可用更长的编码时间换取更小的文件，像素保持一致。
 
@@ -68,7 +74,7 @@ Agent 会读取 `SKILL.md` 并串联全部脚本，返回精确坐标（WGS84）
 
 ## 案例展示
 
-三部跨越美国、中国香港与日本的经典电影实跑案例——分别覆盖 18 年跨度街景求解、超越街景边界的天台三维控点反解，以及 ±1 m 精度历史今昔三重锁定：
+前三个案例演示如何定位剧照。也可以直接试试[在极乐寺站转身](#explore)和[从中环站开始的电影散步](#nearby)。
 
 <table>
 <tr>
@@ -146,6 +152,45 @@ Agent 会读取 `SKILL.md` 并串联全部脚本，返回精确坐标（WGS84）
 <img src="docs/cases/03-our-little-sister-card-zh.png" width="760" alt="《海街日记》极乐寺站中文 Bento 打卡卡"><br>
 <sub>《海街日记》极乐寺站中文 Bento 打卡卡（±1 m 离散度、286° W 罗盘仪、镰仓黄金时刻条与扫码导航）。</sub>
 </div>
+
+<a id="explore"></a>
+
+### 4. 镜头之外 · 《海街日记》的摄影机背后有什么？
+
+> **你**　这张《海街日记》剧照在哪儿拍的？<br>
+> **Kino**　镰仓，江之电极乐寺站。打卡卡和今昔对比见上。**想原地转 180°，看看车站对面吗？** 也可以说「附近」找其他取景地。<br>
+> **你**　好，按推荐来。<br>
+> **Kino**　站名牌和红邮筒在镜头前。转过身，矮墙上贴了一排彩色告示，蓝牌和黄牌上的箭头指向相反的方向。
+
+[电影方向](https://www.google.com/maps/@?api=1&map_action=pano&pano=UQetsn-flX-EhIX3fz7qGA&viewpoint=35.309177%2C139.528906&heading=280.9&pitch=4.2&fov=48.8)　·　[转身 180°](https://www.google.com/maps/@?api=1&map_action=pano&pano=UQetsn-flX-EhIX3fz7qGA&viewpoint=35.309177%2C139.528906&heading=100.9&pitch=0&fov=90)　·　[左转](https://www.google.com/maps/@?api=1&map_action=pano&pano=UQetsn-flX-EhIX3fz7qGA&viewpoint=35.309177%2C139.528906&heading=190.9&pitch=0&fov=90)　·　[右转](https://www.google.com/maps/@?api=1&map_action=pano&pano=UQetsn-flX-EhIX3fz7qGA&viewpoint=35.309177%2C139.528906&heading=10.9&pitch=0&fov=90)　·　[超广角](https://www.google.com/maps/@?api=1&map_action=pano&pano=UQetsn-flX-EhIX3fz7qGA&viewpoint=35.309177%2C139.528906&heading=280.9&pitch=4.2&fov=100)
+
+![极乐寺站五个视角的方位和可见细节](docs/cases/04-gokurakuji-zh.svg)
+
+点上面的链接可以直接看街景。五个角度来自 **2015 年 4 月**同一张 Google 全景。本次用案例 3 的缩略图和已知站址重新匹配，朝向 280.9°，背后 100.9°。这里展示方位图，实际交付的是本地五视角拼图。街景记录的是采集当天，原全景失效时地图可能切换日期。
+
+再试一次《黑暗骑士》的芝加哥街角，分别从 [2009 年 5 月](https://www.google.com/maps/@?api=1&map_action=pano&pano=O2EaosImAf-LAiNyXZc3kA&viewpoint=41.876814%2C-87.635212&heading=261.3&pitch=0&fov=90) 和 [2026 年 10 月](https://www.google.com/maps/@?api=1&map_action=pano&pano=zP1gznr319x7bjAB8ZBJJA&viewpoint=41.876838%2C-87.635190&heading=259.2&pitch=0&fov=90) 的匹配点回头看。
+
+<a id="nearby"></a>
+
+### 5. 反向圣地巡礼 · 从中环站走进《重庆森林》
+
+> **你**　我在香港中环站，下午三点出发，想花一小时逛王家卫的取景地。<br>
+> **Kino**　从中环站走到[兰桂坊](https://en.wikipedia.org/wiki/Chungking_Express#Production)，去[半山扶梯](https://www.discoverhongkong.com/eng/place-to-go/travel.guide-central-mid-levels-escalator.html)，再到[嘉咸街市集](https://www.discoverhongkong.com/tc/themed-travel/hong-kong-good-take/love.html)。三个地点都拍过《重庆森林》。每站留十分钟，预计 15:52 逛完。
+
+[打开三站步行导航](https://www.google.com/maps/dir/?api=1&travelmode=walking&origin=22.281600%2C114.159000&destination=22.283306%2C114.153833&waypoints=22.280861%2C114.155706%7C22.281010%2C114.152510) · 本次打开地图时显示 1.3 公里、步行 22 分钟，含停留约 **52 分钟**，单程。下图是脚本按直线距离算出的初稿，路口、坡道和绕行让实际路程更长。
+
+![中环站出发的三站路线，直线估算 967 米，含停留约 44 分钟](docs/cases/05-central-zh.svg)
+
+三站都定位到公共场址。去掉导演筛选，还会在半山扶梯看到《黑暗骑士》，同一地点只停一次。可按导演、演员、年代筛选，也可以把核实过的机位存进本地片单。在线检索会单列待查线索，路线只用[已核实的公开地点](skills/kino-sleuth/data/public-scenes.json)和你指定的本地记录。
+
+<details>
+<summary>在仓库根目录离线复现路线图</summary>
+
+```bash
+uv run skills/kino-sleuth/scripts/nearby.py search --at 22.2816,114.159 --director "王家卫" --minutes 60 --start 2026-12-13T15:00+08:00 --lang zh --offline --map walk.svg --out nearby.json
+```
+
+</details>
 
 ---
 
@@ -233,6 +278,10 @@ flowchart LR
   S --> H
   H --> I["thennow.py<br/>历史 vs 最新街景 · 或 --now-photo 实拍对比"]
   I --> J["lightmatch.py · card.py · route.py<br/>黄金时刻 · 双语 Bento 打卡卡 · 步行行程"]
+  J -.-> K["交卡后按条件问一次"]
+  K -.-> L["around.py · 镜头之外"]
+  K -.-> M["nearby.py · 取景地与散步路线"]
+  N["地标或地图坐标"] --> M
 ```
 
 | 层 | 谁做 | 工具 |
@@ -259,7 +308,9 @@ flowchart LR
 | 实景 / 棚拍 / 特效 / 混合闸门（按 `nearest_pano_dist_m` 区分无覆盖与矛盾，输出 `visitable_status`） | `setgate.py` |
 | 历史 vs 最新街景同机位对比与变化热图（含 DINOv2 对齐兜底）+ 步行区 `--now-photo` 模式 | `thennow.py` |
 | 复现光线的日期窗口、日出日落、清晨与傍晚黄金时刻（支持直读 `align.json`、`pose.py` JSON 或无朝向 `site.json`） | `lightmatch.py` |
-| 双栏杂志 Bento 中英双语打卡卡（`--lang auto|en|zh`）：3× 矢量罗盘仪、24 小时日光条、色阶置信度徽章、扫码导航二维码（中国大陆支持高德 + Google 双码，海外支持 Google） | `card.py` |
+| 双栏杂志 Bento 中英双语打卡卡（`--lang auto|en|zh`）：3× 矢量罗盘仪、24 小时日光条、色阶置信度徽章、已核实的公开地点提供扫码导航（中国大陆支持高德 + Google 双码，海外支持 Google） | `card.py` |
+| 镜头之外，复用同一张已匹配街景生成五个视角和方向链接 | `around.py` |
+| 反向圣地巡礼，筛选附近影片、保存取景地、规划限时路线和 SVG 路线图 | `nearby.py` |
 | 多剧照步行行程规划（过滤未验证位姿、自适应视野扇形、谷歌 + 高德导航链接） | `route.py` |
 | 一键串跑脚本（`tools/run_case.sh`）与种子随机抽帧验证工具（`tools/random_stills.py`） | `tools/` |
 
@@ -294,7 +345,7 @@ flowchart LR
 |---|---|---|
 | 百度本地瓦片求解（`qt=pdata`） | 上海北苏州路真值 `100°/0°/60°` 与 `250°/+5°/45°` | 恢复 **`100°/0°/60°`**（1,347 内点，28.7 s）与 **`251°/+4°/45°`**（1,432 内点，30.8 s） |
 | 老式 2008 GSV 黑边裁剪 | 2008-05 芝加哥全景 `240w8twzjMypFFbNHBIYUQ`（`3328×1664` 填于 `4096×2048`） | 正北校准内点 **242 → 1,646**（6.8×），彻底消除 `zoom=4` 黑图 |
-| 离线单元测试 | 隔离目录单命令 `uv run skills/kino-sleuth/tests/test_kino_sleuth.py` | **35 / 35 通过**（~3 s，含中文临时路径、`tzdata`、Codex 元数据与二维码解码实测） |
+| 离线单元测试 | `uv run skills/kino-sleuth/tests/test_kino_sleuth.py` | **88 / 88 通过**，含推荐条件、街景方向、筛选、去重和限时路线 |
 | 跨半球与港澳台路由 | 悉尼 `-33.8568,151.2153`、香港走 GSV + Google 单码、上海走百度 + 高德/Google 双码 | 全部通过 |
 
 ## 环境要求
@@ -343,5 +394,7 @@ uv run skills/kino-sleuth/tests/test_kino_sleuth.py
 ## 许可证
 
 MIT 许可证，详见 [`LICENSE`](LICENSE) 与 [`NOTICE.md`](NOTICE.md)（完整保留 `Oldcircle` 与 `kino-sleuth` 两份版权声明）。
+
+案例 4、5 的[中英文 SVG 原图](docs/cases/)由 kino-sleuth 贡献者创作，按 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) 发布。街景链接由 Google Maps 提供。
 
 <sub>**负责任地使用：** 实地打卡时请遵守私人领地边界与现场拍摄规定。</sub>

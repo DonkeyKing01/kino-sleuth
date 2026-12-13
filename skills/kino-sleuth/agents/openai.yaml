@@ -1,8 +1,8 @@
 interface:
   display_name: "Kino Sleuth"
-  short_description: "Find where a movie still was shot, solve camera pose & generate a filming-location check-in card."
+  short_description: "Locate a film still, turn around or plan a nearby film walk."
   brand_color: "#E08C38"
-  default_prompt: "Find where this movie still was shot, solve the camera pose or confirmed site, compare then vs now, and generate a check-in card."
+  default_prompt: "Use $kino-sleuth to locate a movie still and make a check-in card, explore the view behind the camera, or plan a film walk near a landmark."
 
 policy:
   allow_implicit_invocation: true

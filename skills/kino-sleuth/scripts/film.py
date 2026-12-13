@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import re
 import sys
 import time
@@ -572,39 +573,153 @@ def cmd_search(args) -> None:
             print(f"{lang}  {p['title']:<50} {p.get('qid') or ''}")
 
 
-def cmd_films_at(args) -> None:
-    lat, lon = _vendor.parse_latlon(args.at)
-    q = f"""SELECT ?film ?filmLabel ?date ?locLabel WHERE {{
-  ?film wdt:P31/wdt:P279* wd:Q11424 ; wdt:P915 ?loc .
-  SERVICE wikibase:around {{
-    ?loc wdt:P625 ?coord .
-    bd:serviceParam wikibase:center "Point({lon} {lat})"^^geo:wktLiteral .
-    bd:serviceParam wikibase:radius "{args.radius}" .
+def _nearby_query(lat: float, lon: float, radius: float, actors: bool) -> str:
+    # Constrain P915 geographically before checking film subclasses. Each date or
+    # credit occupies one row, so multiple dates/directors/cast never multiply.
+    # The WDQS label service can drop date-only rows with ?person unbound. Bind the film
+    # on that branch. Only rows tagged actor/director contribute to a film’s credits.
+    cast = 'UNION { ?film wdt:P161 ?person . BIND("actor" AS ?role) }' if actors else ""
+    return f"""SELECT ?film ?filmLabel ?loc ?locLabel ?coord ?date ?role ?person ?personLabel ?personEn WHERE {{
+  {{
+    SELECT DISTINCT ?film ?loc ?coord ?dist WHERE {{
+      hint:Query hint:optimizer "None" .
+      SERVICE wikibase:around {{
+        ?loc wdt:P625 ?coord .
+        bd:serviceParam wikibase:center "Point({lon} {lat})"^^geo:wktLiteral .
+        bd:serviceParam wikibase:radius "{radius}" .
+        bd:serviceParam wikibase:distance ?dist .
+      }}
+      ?film wdt:P915 ?loc .
+      FILTER EXISTS {{ ?film wdt:P31/wdt:P279* wd:Q11424 . hint:Prior hint:gearing "forward" . }}
+    }} ORDER BY ?dist ?film ?loc LIMIT 500
   }}
-  OPTIONAL {{ ?film wdt:P577 ?date }}
-  SERVICE wikibase:label {{ bd:serviceParam wikibase:language "zh,en". }}
-}} LIMIT 200"""
+  OPTIONAL {{
+    {{ ?film wdt:P57 ?person . BIND("director" AS ?role) }}
+    {cast}
+    UNION {{ ?film wdt:P577 ?date . BIND(?film AS ?person) }}
+  }}
+  SERVICE wikibase:label {{
+    bd:serviceParam wikibase:language "zh-hans,zh,zh-hant,en,mul" .
+    ?film rdfs:label ?filmLabel .
+    ?loc rdfs:label ?locLabel .
+    ?person rdfs:label ?personLabel .
+  }}
+  SERVICE wikibase:label {{
+    bd:serviceParam wikibase:language "en,mul" .
+    ?person rdfs:label ?personEn .
+  }}
+}}"""
+
+
+def _nearby_rows(bindings: list[dict], centre: tuple[float, float], radius: float,
+                 director: str, actor: str) -> list[dict]:
+    import geo
+
+    pairs = {}
+    for row in bindings:
+        if not isinstance(row, dict):
+            continue
+        fields = {k: v["value"] for k, v in row.items() if isinstance(v, dict) and isinstance(v.get("value"), str)}
+        film = fields.get("film", "").rsplit("/", 1)[-1]
+        loc = fields.get("loc", "").rsplit("/", 1)[-1]
+        point = re.fullmatch(r"Point\(\s*(\S+)\s+(\S+)\s*\)", fields.get("coord", ""), re.I)
+        if not point or not all(re.fullmatch(r"Q\d+", q) for q in (film, loc)):
+            continue
+        try:
+            lat, lon = _vendor.parse_latlon(f"{point[2]},{point[1]}")
+        except ValueError:
+            continue
+        dist = geo.distance(centre, (lat, lon))
+        if dist > radius * 1000:
+            continue
+        item = pairs.setdefault((film, loc), {
+            "film_qid": film, "title": fields.get("filmLabel", "") or film, "year": None, "directors": [], "actors": [],
+            "place_qid": loc, "place": fields.get("locLabel", "") or loc, "distance_m": math.inf,
+            "source": f"https://www.wikidata.org/wiki/{film}#P915", "verified": False,
+        })
+        if dist < item["distance_m"]:
+            item.update(lat=lat, lon=lon, distance_m=dist)
+        year = re.match(r"[+-]?(\d{4})", fields.get("date", ""))
+        if year:
+            item["year"] = min(item["year"] or 9999, int(year[1]))
+        role = fields.get("role", "")
+        if role in ("director", "actor"):
+            needle = director if role == "director" else actor
+            names = [fields.get("personLabel", ""), fields.get("personEn", "")]
+            name = next((n for n in names if n and needle in n.casefold()), names[0] or names[1])
+            if name and name not in item[role + "s"]:
+                item[role + "s"].append(name)
+    return sorted(pairs.values(), key=lambda c: (c["distance_m"], c["film_qid"], c["place_qid"]))
+
+
+def films_at(lat: float, lon: float, radius: float, *, director: str | None = None, actor: str | None = None,
+             year_from: int | None = None, year_to: int | None = None, limit: int = 200, proxy: str | None = None,
+             budget: float = 30, with_actors: bool = False) -> dict:
+    """Look up nearby Wikidata P915 leads. Radius is in km, distances in metres, coordinates WGS84.
+
+    Apply inclusive filters to the nearest 500 pairs. Cast is fetched only for actor or with_actors.
+    status distinguishes an empty result from a lookup failure (unavailable).
+    """
+    lat, lon = _vendor.parse_latlon(f"{lat},{lon}")
+    if not (math.isfinite(radius) and radius > 0 and math.isfinite(budget) and budget > 0):
+        raise ValueError("radius and budget must be positive finite numbers")
+    if not isinstance(limit, int) or not 1 <= limit <= 500:
+        raise ValueError("limit must be between 1 and 500")
+    if year_from is not None and year_to is not None and year_from > year_to:
+        raise ValueError("year-from must be <= year-to")
+    director, actor = (director or "").strip().casefold(), (actor or "").strip().casefold()
+    q = _nearby_query(lat, lon, radius, with_actors or bool(actor))
     url = f"{SPARQL}?format=json&query={urllib.parse.quote(q)}"
-    data = _vendor.http_json(url, args.proxy, timeout=120,
-                             headers={**WIKI_HEADERS, "Accept": "application/sparql-results+json"})
+    out = {"at": [lat, lon], "radius_km": radius, "films": [], "candidates": [],
+           "source": "https://query.wikidata.org/", "status": "unavailable",
+           "note": "Wikidata P915 leads require verification. Coordinates refer to places, sometimes whole cities. "
+                   "Coverage is sparse. Filters search up to 500 nearby film/place pairs."}
+    try:
+        data = _vendor.http_json(url, proxy, timeout=budget, deadline=time.monotonic() + budget, retries=0,
+                                 headers={**WIKI_HEADERS, "Accept": "application/sparql-results+json"})
+        bindings = data["results"]["bindings"]
+        if not isinstance(bindings, list):
+            raise ValueError("malformed WDQS response")
+    except (RuntimeError, OSError, ValueError, KeyError, TypeError) as exc:
+        out["note"] = f"Wikidata query unavailable ({type(exc).__name__}). Try a smaller radius or retry later."
+        return out
+
     films: dict[str, dict] = {}
-    for b in data["results"]["bindings"]:
-        qid = b["film"]["value"].rsplit("/", 1)[-1]
-        f = films.setdefault(qid, {"qid": qid, "title": b["filmLabel"]["value"], "year": None, "places": []})
-        if b.get("date", {}).get("value") and not f["year"]:
-            m = re.match(r"[+-]?(\d{4})", b["date"]["value"])
-            f["year"] = int(m.group(1)) if m else None
-        if b.get("locLabel", {}).get("value") not in f["places"]:
-            f["places"].append(b["locLabel"]["value"])
-    rows = sorted(films.values(), key=lambda f: (f["year"] or 0))
-    out = {"at": [lat, lon], "radius_km": args.radius, "films": rows,
-           "source": "https://query.wikidata.org/",
-           "note": "Wikidata's filming-location (P915) coverage is thin: an empty list means the catalogue is silent, not that nothing was shot here."}
+    for c in _nearby_rows(bindings, (lat, lon), radius, director, actor):
+        if (director and not any(director in d.casefold() for d in c["directors"])) or (
+                actor and not any(actor in a.casefold() for a in c["actors"])):
+            continue
+        year = c["year"]
+        if year_from is not None and (year is None or year < year_from):
+            continue
+        if year_to is not None and (year is None or year > year_to):
+            continue
+        c["distance_m"] = round(c["distance_m"], 1)
+        out["candidates"].append(c)
+        qid = c["film_qid"]
+        f = films.setdefault(qid, {"qid": qid, "title": c["title"], "year": year, "places": []})
+        if c["place"] not in f["places"]:
+            f["places"].append(c["place"])
+        if len(out["candidates"]) >= limit:
+            break
+    out["films"] = sorted(films.values(), key=lambda f: f["year"] or 0)
+    out["status"] = "ok" if films else "empty"
+    return out
+
+
+def cmd_films_at(args) -> None:
+    try:
+        out = films_at(*_vendor.parse_latlon(args.at), args.radius, director=args.director, actor=args.actor,
+                       year_from=args.year_from, year_to=args.year_to, limit=args.limit, proxy=args.proxy,
+                       budget=args.budget, with_actors=args.with_actors)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"{len(rows)} films with a Wikidata filming location within {args.radius} km of {lat},{lon}")
-    for f in rows[:40]:
-        print(f"  {f['year'] or '?':<6} {f['title'][:44]:<44} {', '.join(f['places'])[:60]}")
+    print(f"{len(out['candidates'])} unverified filming leads within {args.radius} km of {args.at} ({out['status']})")
+    print(out["note"])
+    for c in out["candidates"][:40]:
+        print(f"  {c['distance_m']:>7.0f} m  {c['year'] or '?':<6} {c['title'][:44]:<44} {c['place'][:60]}")
     print(f"-> {args.out}")
 
 
@@ -625,6 +740,13 @@ def main() -> None:
     f = sub.add_parser("films-at")
     f.add_argument("--at", required=True, help="lat,lon")
     f.add_argument("--radius", type=float, default=1.5, help="km")
+    f.add_argument("--director", help="director name substring (Chinese or English)")
+    f.add_argument("--actor", help="cast member name substring (Chinese or English)")
+    f.add_argument("--with-actors", action="store_true", help="include cast even without --actor")
+    f.add_argument("--year-from", type=int, help="earliest release year, inclusive")
+    f.add_argument("--year-to", type=int, help="latest release year, inclusive")
+    f.add_argument("--limit", type=int, default=200, help="maximum film/place pairs (1–500)")
+    f.add_argument("--budget", type=float, default=30, help="query time budget in seconds")
     f.add_argument("--out", required=True)
     args = ap.parse_args(_vendor.neg_coords(sys.argv[1:]))
     {"id": cmd_id, "search": cmd_search, "films-at": cmd_films_at}[args.cmd](args)

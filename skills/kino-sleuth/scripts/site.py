@@ -10,7 +10,7 @@ or field documentation, yet pixel-level camera alignment (reframe.py / pose.py) 
 example because the scenery was rebuilt decades ago, street view cannot drive onto a railway platform
 or interior, or the still is a tight character shot against the sea or foliage.
 
-  site.py resolve "大里車站 宜蘭" [--country tw] [--city 宜蘭] [--limit 8] [--out candidates.json]
+  site.py resolve "大里車站 宜蘭" [--country tw] [--city 宜蘭] [--limit 8] [--budget 20] [--out candidates.json]
   site.py pin --at 24.96678,121.92252 --name "大里车站临海月台" \
       --address "台湾宜兰县头城镇滨海路六段 326 号" --radius 60 \
       [--heading 115 | --look-toward 24.9660,121.9260] \
@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
 import time
@@ -97,8 +98,17 @@ def _nominatim_params(q_text: str, country: str | None, bbox: str | None, limit:
     return params
 
 
+def _resolve_json(url: str, proxy: str | None, timeout: int, deadline: float | None):
+    """Keep curl, urllib fallback and retry delays inside the same source deadline."""
+    if deadline is not None and deadline - time.monotonic() < 0.01:
+        raise TimeoutError("site lookup budget spent")
+    return _vendor.http_json(url, proxy=proxy, timeout=timeout, headers={"User-Agent": _vendor.WIKI_UA},
+                             retries=1 if deadline is None else 0, deadline=deadline)
+
+
 def search_nominatim(query: str, city: str | None = None, country: str | None = None,
-                     bbox: str | None = None, limit: int = 8, proxy: str | None = None) -> list[dict]:
+                     bbox: str | None = None, limit: int = 8, proxy: str | None = None,
+                     *, deadline: float | None = None) -> list[dict]:
     """Query OSM Nominatim globally without Han-script China hijacking; preserves local + English names."""
     global _last_nom
     out: list[dict] = []
@@ -118,13 +128,15 @@ def search_nominatim(query: str, city: str | None = None, country: str | None = 
         global _last_nom
         for q_text in batch:
             gap = 1.1 - (time.monotonic() - _last_nom)
+            if deadline is not None and time.monotonic() + max(0, gap) >= deadline:
+                return
             if gap > 0:
                 time.sleep(gap)
             _last_nom = time.monotonic()
             params = _nominatim_params(q_text, country, bbox, limit)
             url = f"{NOMINATIM}?{urllib.parse.urlencode(params)}"
             try:
-                data = _vendor.http_json(url, proxy=proxy, timeout=30, headers={"User-Agent": _vendor.WIKI_UA}, retries=1)
+                data = _resolve_json(url, proxy, 30, deadline)
             except Exception:  # noqa: BLE001
                 continue
             if not isinstance(data, list):
@@ -167,14 +179,14 @@ COUNTRY_HINTS = {
 }
 
 
-def _wd_p625_coords(qids: list[str], proxy: str | None = None) -> dict[str, list[float]]:
+def _wd_p625_coords(qids: list[str], proxy: str | None = None, *, deadline: float | None = None) -> dict[str, list[float]]:
     """Batch-fetch P625 coordinates from Wikidata for Wikipedia pages that omit prop=coordinates."""
     clean = [q for q in dict.fromkeys(qids) if q]
     if not clean:
         return {}
     url = f"https://www.wikidata.org/w/api.php?action=wbgetentities&ids={'|'.join(clean[:20])}&props=claims&format=json"
     try:
-        data = _vendor.http_json(url, proxy=proxy, timeout=20, headers={"User-Agent": _vendor.WIKI_UA}, retries=1)
+        data = _resolve_json(url, proxy, 20, deadline)
     except Exception:  # noqa: BLE001
         return {}
     out: dict[str, list[float]] = {}
@@ -187,14 +199,22 @@ def _wd_p625_coords(qids: list[str], proxy: str | None = None) -> dict[str, list
     return out
 
 
-def search_wiki_coords(query: str, limit: int = 5, proxy: str | None = None, country: str | None = None) -> list[dict]:
+def search_wiki_coords(query: str, limit: int = 5, proxy: str | None = None, country: str | None = None,
+                       *, deadline: float | None = None, exact_title: str | None = None) -> list[dict]:
     """Companion geocoordinate lookup via Wikipedia + Wikidata P625 (excels at CJK stations & landmarks)."""
     has_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in query)
     langs = ("zh", "en") if has_cjk else ("en", "zh")
     cc = (country or "").strip().lower()
     core_tokens = [t.lower() for t in re.split(r"\s+", STATION_SUFFIX_RE.sub("", query)) if len(t) >= 2]
     out: list[dict] = []
-    for lang in langs:
+    lookups = [(lang, False) for lang in langs]
+    if deadline is not None and has_cjk and cc in NOMINATIM_SAR_BBOX:
+        lookups.insert(0, ("zh", True))  # exact title before broad search in Hong Kong/Macau
+    for lang, direct in lookups:
+        cutoff = deadline
+        if direct:
+            now = time.monotonic()
+            cutoff = now + (deadline - now) / 2  # reserve time for a search if the title is ambiguous
         hint = COUNTRY_HINTS.get(cc, ("", ""))[0 if lang == "zh" else 1]
         q_str = f"{query.strip()} {hint}".strip() if (hint and hint not in query) else query.strip()
         params = {
@@ -202,9 +222,12 @@ def search_wiki_coords(query: str, limit: int = 5, proxy: str | None = None, cou
             "gsrlimit": max(1, min(8, limit + 3)), "prop": "coordinates|pageprops|description",
             "ppprop": "wikibase_item", "format": "json",
         }
+        if direct:
+            params = {"action": "query", "titles": (exact_title or query).strip(), "redirects": 1,
+                      "prop": params["prop"], "ppprop": "wikibase_item", "format": "json"}
         url = f"https://{lang}.wikipedia.org/w/api.php?{urllib.parse.urlencode(params)}"
         try:
-            data = _vendor.http_json(url, proxy=proxy, timeout=20, headers={"User-Agent": _vendor.WIKI_UA}, retries=1)
+            data = _resolve_json(url, proxy, 20, cutoff)
         except Exception:  # noqa: BLE001
             continue
         pages = sorted(((data.get("query") or {}).get("pages") or {}).values(), key=lambda x: x.get("index", 999))
@@ -212,7 +235,7 @@ def search_wiki_coords(query: str, limit: int = 5, proxy: str | None = None, cou
             (pg.get("pageprops") or {}).get("wikibase_item", "")
             for pg in pages if not pg.get("coordinates") and (pg.get("pageprops") or {}).get("wikibase_item")
         ]
-        wd_coords = _wd_p625_coords(missing_qids, proxy=proxy) if missing_qids else {}
+        wd_coords = _wd_p625_coords(missing_qids, proxy=proxy, deadline=cutoff) if missing_qids else {}
         lang_hits: list[dict] = []
         for pg in pages:
             title = pg.get("title", "")
@@ -224,7 +247,11 @@ def search_wiki_coords(query: str, limit: int = 5, proxy: str | None = None, cou
                 if qid not in wd_coords:
                     continue
                 wgs = wd_coords[qid]
-            title_match = any(tok in title.lower() for tok in core_tokens) if core_tokens else True
+            if deadline is not None and cc in NOMINATIM_SAR_BBOX:
+                south, west, north, east = NOMINATIM_SAR_BBOX[cc]
+                if not (south <= wgs[0] <= north and west <= wgs[1] <= east):
+                    continue
+            title_match = direct or not core_tokens or any(tok in title.lower() for tok in core_tokens)
             lang_hits.append({
                 "src": f"wiki-{lang}",
                 "name": title,
@@ -243,24 +270,50 @@ def search_wiki_coords(query: str, limit: int = 5, proxy: str | None = None, cou
     return out[:max(1, limit)]
 
 
+def _so_rows(args: argparse.Namespace, deadline: float | None) -> list[dict]:
+    if deadline is None:
+        return poi.search_so(args.query, args.city, args.limit, proxy=args.proxy)[0]
+    # The vendored client has a fixed 25s timeout. Use its endpoint with the remaining budget.
+    params = {"keyword": args.query, "batch": 1, "number": args.limit, "ext": 1, "sid": 1000}
+    if args.city:
+        params["cityname"] = args.city
+    url = "https://restapi.map.so.com/newapi?" + urllib.parse.urlencode(params)
+    data = _vendor.http_json(url, proxy=args.proxy, timeout=25, retries=0, deadline=deadline)
+    return [{**p, "type": p.get("cat_new_name") or p.get("type", ""),
+             "wgs": [round(v, 6) for v in geo.gcj2wgs(float(p["y"]), float(p["x"]))]}
+            for p in data.get("poi") or [] if p.get("x") and p.get("y")]
+
+
 def cmd_resolve(args: argparse.Namespace) -> None:
     rows: list[dict] = []
+    budget = getattr(args, "budget", None)
+    use_so = args.include_so or (args.country or "").strip().lower() == "cn"
+    deadline = osm_end = wiki_end = None
+    if budget is not None:
+        if not math.isfinite(budget) or budget <= 0:
+            raise SystemExit("--budget must be a positive finite number of seconds")
+        start = time.monotonic()
+        deadline = start + budget
+        # Share the budget across enabled sources. Unused time carries to the next source.
+        wiki_end = start + budget * (2 / 3 if use_so else 1)
+        osm_end = start + budget / (1 + int(not args.bbox) + int(use_so))
     try:
-        rows.extend(search_nominatim(args.query, args.city, args.country, args.bbox, args.limit, args.proxy))
+        rows.extend(search_nominatim(args.query, args.city, args.country, args.bbox, args.limit, args.proxy,
+                                     deadline=osm_end))
     except Exception as e:  # noqa: BLE001
         print(f"  OSM Nominatim error: {e}", file=sys.stderr)
     if not args.bbox:
         try:
-            rows.extend(search_wiki_coords(f"{args.query} {args.city or ''}".strip(), limit=min(5, args.limit), proxy=args.proxy, country=args.country))
+            rows.extend(search_wiki_coords(f"{args.query} {args.city or ''}".strip(), limit=min(5, args.limit),
+                                           proxy=args.proxy, country=args.country, deadline=wiki_end, exact_title=args.query))
         except Exception as e:  # noqa: BLE001
             print(f"  Wikipedia geo error: {e}", file=sys.stderr)
 
     # Only query mainland 360 Maps when explicitly requested (country=cn or --include-so),
     # preventing Han-character queries in Taiwan/Hong Kong/Macau/Japan from being hijacked.
-    if args.include_so or (args.country and args.country.strip().lower() == "cn"):
+    if use_so and (deadline is None or time.monotonic() < deadline):
         try:
-            so_rows, _ = poi.search_so(args.query, args.city, args.limit, proxy=args.proxy)
-            for r in so_rows:
+            for r in _so_rows(args, deadline):
                 rows.append({
                     "src": "so",
                     "name": r.get("name", ""),
@@ -294,6 +347,8 @@ def cmd_resolve(args: argparse.Namespace) -> None:
                                  encoding="utf-8")
         print(f"-> {args.json_out}")
     if not uniq:
+        if deadline is not None and deadline - time.monotonic() < 0.01:
+            raise SystemExit("no site candidates before the lookup budget expired. Try a larger --budget.")
         raise SystemExit("no site candidates found; try a broader spelling, omit --bbox, or query vendor/geo-sleuth/scripts/osm.py")
 
 
@@ -352,6 +407,7 @@ def main() -> None:
     r.add_argument("--bbox", help="optional s,w,n,e bounding box to restrict Nominatim")
     r.add_argument("--include-so", action="store_true", help="also query mainland 360 Maps (auto-enabled for --country cn)")
     r.add_argument("--limit", type=int, default=8)
+    r.add_argument("--budget", type=float, help="total seconds shared across geocoding providers")
     r.add_argument("--proxy", default=None, help=_vendor.PROXY_HELP)
     r.add_argument("--out", type=Path, help="write {name: [lat, lon]} JSON for tiles.py / board.py")
     r.add_argument("--json-out", type=Path, help="write full candidate metadata JSON")

@@ -1,6 +1,6 @@
 {
   "name": "kino-sleuth",
-  "description": "Movie still geolocation skill for AI agents: filming spot, camera pose, confirmed-site fallback, set-vs-location gate, then/now comparison, and bilingual PNG check-in cards. Built on Oldcircle/geo-sleuth (MIT).",
+  "description": "Movie still geolocation skill for AI agents: filming spot, camera pose, confirmed-site fallback, set-vs-location gate, then/now comparison, and bilingual PNG check-in cards. Built on Oldcircle/geo-sleuth (MIT). Look behind the camera or discover filming locations and walks near a landmark.",
   "author": {
     "name": "DonkeyKing01",
     "url": "https://github.com/DonkeyKing01"
@@ -11,7 +11,9 @@
     "movie-still",
     "geolocation",
     "street-view",
-    "agent-skill"
+    "agent-skill",
+    "film-walk",
+    "nearby-films"
   ],
   "homepage": "https://github.com/DonkeyKing01/kino-sleuth",
   "repository": "https://github.com/DonkeyKing01/kino-sleuth"

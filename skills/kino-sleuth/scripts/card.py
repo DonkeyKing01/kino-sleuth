@@ -10,7 +10,7 @@ and a scannable map QR code.
   card.py --film film.json [--pose align.json|pose.json|site.json] [--site site.json]
           [--still still.json] [--thennow thennow.json] [--now-photo today.jpg]
           [--light light.json] [--setgate setgate.json] [--notes notes.md]
-          [--lang auto|en|zh] --out card.png
+          [--lang auto|en|zh] [--explore-out explore.json] --out card.png
 
 Accepts three localization tiers:
   1. reframe.py align.json (pixel-locked street-view camera pose)
@@ -20,6 +20,7 @@ Accepts three localization tiers:
 Coordinates and QR navigation are withheld when the set-vs-location gate classifies the frame as a
 studio set or VFX, or when neither a verified camera pose nor a confirmed site is supplied.
 
+When a gate is supplied, navigation and follow-up actions require verified public access.
 The still is shown small and credited; movie stills belong to their owners and the card is for the
 fan's own use.
 """
@@ -891,6 +892,22 @@ def _draw_frame_card(canvas: _GrowCanvas, x: int, y: int, w: int, still: dict, l
     return ch
 
 
+def follow_up(active: dict | None, gate: dict | None, lang: str) -> dict:
+    """Offer a single question after delivery. No new search, image or network request."""
+    if not _vendor.public_checkin(active, gate):
+        return {"actions": []}
+    import around
+
+    zh = lang == "zh"
+    plan = around.plan(active["raw"], gate, lang)
+    if plan["status"] == "ok":
+        question = ("想原地转 180°，看看摄影机背后吗？也可以说「附近」找其他取景地。" if zh else
+                    'Want to turn 180° and see behind the camera? You can also say "nearby" to find other filming locations.')
+        return {"actions": ["around", "nearby"], "question": question, "panorama": plan}
+    return {"actions": ["nearby"], "question": "想从这里出发找附近的电影取景地吗？" if zh else
+            "Want to explore other filming locations near here?"}
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--film", type=Path)
@@ -917,9 +934,17 @@ def main() -> None:
                     help="card UI language (auto infers zh if title/scene/notes has Chinese, else en)")
     ap.add_argument("--proxy", default=None, help=_vendor.PROXY_HELP)
     ap.add_argument("--compact-png", action="store_true", help="spend more time compressing lossless PNG output")
+    ap.add_argument("--explore-out", type=Path, help="write eligible follow-ups and panorama links offline")
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(_vendor.neg_coords(sys.argv[1:]))
 
+    if args.explore_out:
+        other_paths = (v for k, v in vars(args).items() if k != "explore_out" and isinstance(v, Path))
+        if args.explore_out.resolve() in (p.resolve() for p in other_paths):
+            ap.error("--explore-out needs a separate path from inputs and --out")
+        # A failed rerun must never offer the last card's actions.
+        if args.explore_out.exists():
+            args.explore_out.write_text('{"actions": []}\n', encoding="utf-8")
     film, pose_raw, still = load(args.film), load(args.pose), load(args.still)
     site_raw = load(args.site)
     if site_raw is None and args.site_at:
@@ -932,6 +957,8 @@ def main() -> None:
             "evidence_source": args.site_source, "why_site_only": args.site_reason,
         }
     thennow, light, gate = load(args.thennow), load(args.light), load(args.setgate)
+    if args.setgate is not None and gate is None:
+        print("  gate unavailable: navigation and follow-up actions withheld", file=sys.stderr)
     if thennow and thennow.get("error"):
         thennow = None
     notes = args.notes.read_text(encoding="utf-8").strip() if args.notes and args.notes.exists() else ""
@@ -1390,7 +1417,7 @@ def main() -> None:
 
     # 5. Scannable Map QR Code Card (camera mode OR confirmed site mode)
     # Rule: mainland China -> dual QR (Amap GCJ-02 + Google Maps WGS84); outside China -> Google Maps only.
-    if loc_ok and active_loc:
+    if loc_ok and active_loc and (args.setgate is None or _vendor.public_checkin(active_loc, gate)):
         nav_lat, nav_lon = active_loc["lat"], active_loc["lon"]
         in_cn = _vendor.is_mainland_china(nav_lat, nav_lon)
         nav = links(nav_lat, nav_lon, lang=lang)
@@ -1481,6 +1508,12 @@ def main() -> None:
         print(f"  coords: withheld ({pose_reason})")
     for k, v in conf.items():
         print(f"  {k}: {v}")
+    if args.explore_out:
+        extra = follow_up(active_loc, gate, lang)
+        args.explore_out.parent.mkdir(parents=True, exist_ok=True)
+        args.explore_out.write_text(json.dumps(extra, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        if extra["actions"]:
+            print(f"  {extra['question']}")
 
 
 if __name__ == "__main__":

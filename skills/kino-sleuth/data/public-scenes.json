@@ -1,0 +1,46 @@
+[
+  {
+    "film_qid": "Q766263", "title": "Chungking Express", "title_zh": "重庆森林", "year": 1994,
+    "directors": ["Wong Kar-wai", "王家卫", "王家衛"],
+    "actors": ["Tony Leung Chiu-wai", "梁朝伟", "梁朝偉", "Faye Wong", "王菲", "Takeshi Kaneshiro", "金城武", "Brigitte Lin", "林青霞"],
+    "place": "Lan Kwai Fong", "place_zh": "兰桂坊街区", "lat": 22.280861, "lon": 114.155706,
+    "verified": true, "precision_level": "site", "access": "public",
+    "source": "https://en.wikipedia.org/wiki/Chungking_Express#Production",
+    "coordinate_source": "https://www.wikidata.org/wiki/Q3124270#P625"
+  },
+  {
+    "film_qid": "Q766263", "title": "Chungking Express", "title_zh": "重庆森林", "year": 1994,
+    "directors": ["Wong Kar-wai", "王家卫", "王家衛"],
+    "actors": ["Tony Leung Chiu-wai", "梁朝伟", "梁朝偉", "Faye Wong", "王菲", "Takeshi Kaneshiro", "金城武", "Brigitte Lin", "林青霞"],
+    "place": "Central–Mid-Levels Escalator", "place_zh": "中环至半山自动扶梯", "lat": 22.28101, "lon": 114.15251,
+    "verified": true, "precision_level": "site", "access": "public",
+    "source": "https://www.discoverhongkong.com/eng/place-to-go/travel.guide-central-mid-levels-escalator.html",
+    "coordinate_source": "https://zh.wikipedia.org/wiki/中環至半山自動扶手電梯系統"
+  },
+  {
+    "film_qid": "Q766263", "title": "Chungking Express", "title_zh": "重庆森林", "year": 1994,
+    "directors": ["Wong Kar-wai", "王家卫", "王家衛"],
+    "actors": ["Tony Leung Chiu-wai", "梁朝伟", "梁朝偉", "Faye Wong", "王菲", "Takeshi Kaneshiro", "金城武", "Brigitte Lin", "林青霞"],
+    "place": "Graham Street Market", "place_zh": "嘉咸街市集", "lat": 22.283306, "lon": 114.153833,
+    "verified": true, "precision_level": "site", "access": "public",
+    "source": "https://www.discoverhongkong.com/tc/themed-travel/hong-kong-good-take/love.html",
+    "coordinate_source": "https://zh.wikipedia.org/wiki/嘉咸街"
+  },
+  {
+    "film_qid": "Q163872", "title": "The Dark Knight", "title_zh": "黑暗骑士", "year": 2008,
+    "directors": ["Christopher Nolan", "克里斯托弗·诺兰", "诺兰", "諾蘭"],
+    "actors": ["Christian Bale", "克里斯蒂安·贝尔", "Heath Ledger", "希斯·莱杰", "Morgan Freeman", "摩根·弗里曼"],
+    "place": "Central–Mid-Levels Escalator", "place_zh": "中环至半山自动扶梯", "lat": 22.28101, "lon": 114.15251,
+    "verified": true, "precision_level": "site", "access": "public",
+    "source": "https://www.discoverhongkong.com/eng/place-to-go/travel.guide-central-mid-levels-escalator.html",
+    "coordinate_source": "https://zh.wikipedia.org/wiki/中環至半山自動扶手電梯系統"
+  },
+  {
+    "film_qid": "Q19806501", "title": "Our Little Sister", "title_zh": "海街日记", "year": 2015,
+    "directors": ["Hirokazu Kore-eda", "是枝裕和"],
+    "actors": ["Haruka Ayase", "绫濑遥", "綾瀬はるか", "Masami Nagasawa", "长泽雅美", "長澤まさみ", "Kaho", "夏帆", "Suzu Hirose", "广濑铃", "広瀬すず"],
+    "place": "Gokurakuji Station entrance", "place_zh": "极乐寺站前", "lat": 35.309175, "lon": 139.528891,
+    "verified": true, "precision_level": "site", "access": "public",
+    "source": "https://github.com/DonkeyKing01/kino-sleuth/blob/5eb1abf/README.md#3-our-little-sister-2015-gokurakuji-station-kamakura"
+  }
+]

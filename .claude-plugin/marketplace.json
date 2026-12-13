@@ -1,11 +1,11 @@
 {
   "name": "kino-sleuth",
-  "description": "Agent skill that finds where a movie still was shot, solves camera pose, checks set vs real location, and builds a check-in card.",
+  "description": "Agent skill that finds where a movie still was shot, solves camera pose, checks set vs real location, and builds a check-in card. Look behind the camera or discover filming locations and walks near a landmark.",
   "plugins": [
     {
       "name": "kino-sleuth",
       "source": "./",
-      "description": "Find where a movie still was shot, solve camera pose, compare then vs now, and generate a bilingual check-in card. Built on Oldcircle/geo-sleuth.",
+      "description": "Locate a movie still, make a check-in card, turn around at the camera position, or plan a film walk from a landmark.",
       "category": "research",
       "homepage": "https://github.com/DonkeyKing01/kino-sleuth"
     }

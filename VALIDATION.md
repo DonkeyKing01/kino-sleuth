@@ -1,7 +1,6 @@
 # Validation
 
-Two parts: five random stills drawn by seed, and one complete worked case that runs every step of the
-flow with real commands and outputs.
+Five seeded stills, a complete worked case, and [follow-up and place-first checks](#explore-checks) with reproducible commands.
 
 ## Part 1 — five random stills (seed 20261206)
 
@@ -214,3 +213,66 @@ Fixes shipped and verified in Round 4:
 | 8 | *La La Land* (2016), Pasadena Bridge | Twilight + new post-2016 wire fence | Unconfirmed | **Unconfirmed (sim 0.43) — honest** |
 | 9 | Waibaidu Bridge (Baidu, Shanghai) | Baidu engine, embankment offset | 7 inl + tunnel | **Surface roads only, #1 exact bridge (`h=3°`), honestly unconfirmed** |
 | 10 | *Crazy Stone* (2006, Baidu, Chongqing) | Baidu engine, underground tunnels | 6/6 underground tunnels | **6/6 surface streets outside Luohan Temple, honestly unconfirmed (wrong street)** |
+
+<a id="explore-checks"></a>
+
+## Part 3 — From a card to a second look, or from a place to a walk
+
+These are targeted checks with a known neighbourhood and approximate bearing. They measure the
+post-card experience. The text exchanges in the READMEs illustrate how to use the results.
+The scripts produce the card, suggested actions, views and route. The host agent handles the reply.
+
+### One scene, one capture
+
+Run from the repository root, in a fresh case directory for outputs. The alignment below uses
+the small image already in the repository. Imagery availability changes over time.
+
+```bash
+s=skills/kino-sleuth/scripts
+mkdir -p case
+uv run "$s/film.py" id --title "海街日记" --title "Our Little Sister" --year 2015 --out case/film.json
+uv run "$s/reframe.py" align docs/cases/03-our-little-sister-thumb.png --at 35.309175,139.528891 --radius 20 --heading 286 --spread 25 --panos 3 --film-year 2015 --matcher sift --out case/align.json
+```
+
+Check the roof and sign, telephone box to the left and entrance railing on the alignment sheet.
+After confirming the public location and those features, continue with the same case.
+
+```bash
+uv run "$s/setgate.py" --film case/film.json --align case/align.json --cue "Station roof and sign, left-side telephone box and entrance railing match the frame" --cue-side location --cue-weight 3 --access public --out case/setgate.json
+uv run "$s/card.py" --pose case/align.json --setgate case/setgate.json --film case/film.json --explore-out case/explore.json --out case/card.png --title 海街日记 --scene "镰仓 · 极乐寺站" --lang zh
+# Only after the fan asks to look around
+uv run "$s/around.py" --pose case/align.json --setgate case/setgate.json --out case/around.json --sheet case/around.jpg --lang zh
+```
+
+| Input | Observed result |
+|---|---|
+| Gokurakuji thumbnail, 20 m search | 24/45 inliers, April 2015 capture. Card saved first. One question with actions `around`, `nearby`. The five directions in both JSON files matched. |
+| Open film and reverse links | Same Google panorama and capture month, 280.9° → 100.9°. The station sign faces a wall with colourful notices. |
+| Chicago thumbnail, 26 m search, historical and latest passes | May 2009 had 30/51 inliers, October 2026 had 15/28. Each sheet kept its own panorama. A separate grid pass with 14 inliers returned `skipped` and zero views. |
+| Offline controls | Public 3D and site records yield `nearby` alone. Unverified, private, restricted, set and VFX cases withhold suggestions. A failed rerun clears the previous invitation. |
+
+### From Central MTR to three public locations
+
+```bash
+uv run "$s/site.py" resolve "中環站" --country hk --budget 20 --json-out case/origin.json
+uv run "$s/nearby.py" search --at 22.2816,114.159 --director "王家卫" --minutes 60 --start 2026-12-13T15:00+08:00 --lang zh --offline --map case/walk.svg --out case/nearby.json
+```
+
+Both Chinese and English examples generated the exact SVG files in [docs/cases](docs/cases/).
+The director filter selected three public sites. The route used 967 m in straight lines and
+44 minutes including stops. Opening the [walking link](https://www.google.com/maps/dir/?api=1&travelmode=walking&origin=22.281600%2C114.159000&destination=22.283306%2C114.153833&waypoints=22.280861%2C114.155706%7C22.281010%2C114.152510)
+gave 1.3 km and 22 minutes walking. With three 10-minute visits that makes 52 minutes one way.
+The linked estimate can change. The route has not been walked in person.
+
+| Change to the query | Observed result |
+|---|---|
+| Combine 王家衛, 梁朝伟 and 1990–1999 | Three stops, all *Chungking Express* |
+| Remove filters | Four scene records grouped into three stops. The escalator also has *The Dark Knight*. |
+| Exclude Q766263, or select Nolan and Christian Bale | One stop at the escalator |
+| Set the budget to 25 or 12 minutes | One stop or zero stops respectively |
+| Enable online leads | A successful lookup included a broad Hong Kong pin, kept separate from the route. A timeout still produced all three sourced sites. |
+| Filter by release year | Early live results lost dates during label lookup. Replaying the corrected Wikidata response matched *Chungking Express* in 1994 and excluded it for 1995–1999. |
+
+`uv run --offline skills/kino-sleuth/tests/test_kino_sleuth.py` passed 88 tests and 25 subtests
+with dependencies cached. This includes synthetic panorama projections, output permissions,
+bilingual names, timing, invalid inputs and unavailable providers.
