@@ -200,15 +200,26 @@ def win_curl_flags() -> list[str]:
     return ["--ssl-no-revoke"] if sys.platform == "win32" else []
 
 
+def _timeout_left(timeout: float, deadline: float | None) -> float:
+    """Cap each blocking step, including fallbacks, by the same monotonic deadline."""
+    if deadline is None:
+        return timeout
+    remaining = deadline - time.monotonic()
+    if remaining < 0.01:  # curl interprets a timeout rounded down to zero as unlimited
+        raise TimeoutError("request budget exhausted")
+    return min(timeout, remaining)
+
+
 def fetch_bytes_safe(url: str, proxy: str | None = None, timeout: int = 20,
-                     headers: dict | None = None) -> bytes:
+                     headers: dict | None = None, *, deadline: float | None = None) -> bytes:
     """Fetch raw bytes via curl, falling back to Python OpenSSL urllib on Windows Schannel/TLS errors."""
     h = {"User-Agent": UA, **(headers or {})}
-    cmd = ["curl", "-q", "-fsSL", "--max-time", str(timeout), *win_curl_flags(), *curl_args(proxy)]
+    curl_timeout = _timeout_left(timeout, deadline)
+    cmd = ["curl", "-q", "-fsSL", "--max-time", str(curl_timeout), *win_curl_flags(), *curl_args(proxy)]
     for name, value in h.items():
         cmd += ["-H", f"{name}: {value}"]
     try:
-        r = subprocess.run(cmd + [url], capture_output=True, timeout=timeout + 5)
+        r = subprocess.run(cmd + [url], capture_output=True, timeout=_timeout_left(timeout + 5, deadline))
         if r.returncode == 0:
             return r.stdout
         curl_err = f"curl exit {r.returncode}"
@@ -216,28 +227,43 @@ def fetch_bytes_safe(url: str, proxy: str | None = None, timeout: int = 20,
         curl_err = str(e)
 
     # OpenSSL urllib fallback (critical on Windows 10 where Schannel curl lacks TLS 1.3 or fails CRL checks)
+    _timeout_left(timeout, deadline)
     val = resolve_proxy(proxy)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": val, "https": val} if val else {}))
     req = urllib.request.Request(url, headers=h)
     try:
-        with opener.open(req, timeout=timeout) as resp:
-            return resp.read()
+        with opener.open(req, timeout=_timeout_left(timeout, deadline)) as resp:
+            if deadline is None:
+                return resp.read()
+            # urllib's timeout is per socket operation. Check the budget between
+            # reads too, so a trickle of data cannot indefinitely extend a lookup.
+            data = bytearray()
+            while True:
+                _timeout_left(timeout, deadline)
+                chunk = resp.read1(65536)
+                if not chunk:
+                    return bytes(data)
+                data.extend(chunk)
     except Exception as exc:  # noqa: BLE001
         raise RuntimeError(f"Request failed ({curl_err}; urllib: {exc})") from exc
 
 
 def http_json(url: str, proxy: str | None = None, timeout: int = 30, headers: dict | None = None,
-              retries: int = 2, backoff: float = 2.5) -> dict:
+              retries: int = 2, backoff: float = 2.5, *, deadline: float | None = None) -> dict:
     """GET a JSON document with curl + Python OpenSSL fallback (same proxy semantics as vendored clients)."""
     h = {"User-Agent": UA, "Accept": "application/json", **(headers or {})}
     last: Exception | None = None
     for attempt in range(retries + 1):
         try:
-            return json.loads(fetch_bytes_safe(url, proxy, timeout, h).decode("utf-8", "replace"))
+            payload = fetch_bytes_safe(url, proxy, timeout, h, deadline=deadline)
+            return json.loads(payload.decode("utf-8", "replace"))
         except Exception as exc:  # noqa: BLE001
             last = exc
             if attempt < retries:
-                time.sleep(backoff * (attempt + 1))
+                delay = backoff * (attempt + 1)
+                if deadline is not None and time.monotonic() + delay >= deadline:
+                    raise TimeoutError("insufficient request budget for retry") from exc
+                time.sleep(delay)
     raise RuntimeError(f"request failed after {retries + 1} attempts: {url[:120]} ({last})")
 
 

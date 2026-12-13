@@ -46,7 +46,7 @@ Pick your agent(s) when prompted (Codex, Claude Code, Cursor, Gemini CLI, OpenCo
 
 ```bash
 uv run skills/kino-sleuth/scripts/doctor.py --network     # check tools, tzdata, browser, Wikipedia, Wikidata, GSV, Baidu, Esri & Overpass
-uv run skills/kino-sleuth/tests/test_kino_sleuth.py       # 35 offline unit tests (zero network required)
+uv run skills/kino-sleuth/tests/test_kino_sleuth.py       # 45 offline tests (zero network required)
 ```
 
 Then ask your agent:
@@ -54,6 +54,8 @@ Then ask your agent:
 > where was this movie scene shot, how did the camera stand, and what does it look like now?
 
 The agent reads `SKILL.md`, runs the scripts, and returns the filming place, camera coordinates and bearing, a then/now comparison, sun and golden-hour windows, and a Bento check-in card (`card.png`) with a scannable map QR code.
+
+`card.py` and `thennow.py` save lossless PNGs with standard compression by default. Add `--compact-png` to spend more time reducing file size while preserving the same pixels.
 
 ## Why kino-sleuth
 

@@ -87,6 +87,18 @@ def left() -> float:
     return 1e9 if _deadline is None else _deadline - time.monotonic()
 
 
+def _wait_for_slot(last_call: float, gap: float) -> float:
+    """Respect service spacing without sleeping past the lookup budget."""
+    pause = max(0.0, gap - (time.monotonic() - last_call))
+    if left() <= pause:
+        raise Budget("time budget spent before the next request")
+    if pause:
+        time.sleep(pause)
+    if left() <= 0:
+        raise Budget("time budget spent waiting for the next request")
+    return time.monotonic()
+
+
 def wiki_get(lang: str, params: dict, proxy: str | None) -> dict:
     """One MediaWiki API call, cached and spaced out."""
     global _last_wiki
@@ -95,17 +107,15 @@ def wiki_get(lang: str, params: dict, proxy: str | None) -> dict:
     cache = _vendor.cache_dir("wikipedia") / f"{lang}_{key}.json"
     if cache.exists() and time.time() - cache.stat().st_mtime < CACHE_TTL:
         try:
+            data = json.loads(cache.read_text(encoding="utf-8"))
             _stats["cache_hits"] += 1
-            return json.loads(cache.read_text(encoding="utf-8"))
+            return data
         except ValueError:
             cache.unlink(missing_ok=True)
-    pause = WIKI_GAP - (time.monotonic() - _last_wiki)
-    if pause > 0:
-        time.sleep(pause)
-    _last_wiki = time.monotonic()
+    _last_wiki = _wait_for_slot(_last_wiki, WIKI_GAP)
     _stats["requests"] += 1
-    data = _vendor.http_json(url, proxy, timeout=int(max(10, min(40, left()))),
-                             headers=WIKI_HEADERS, retries=2, backoff=4.0)
+    data = _vendor.http_json(url, proxy, timeout=40, headers=WIKI_HEADERS,
+                             retries=2, backoff=4.0, deadline=_deadline)
     cache.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     return data
 
@@ -282,21 +292,23 @@ def wd_entities(qids: list[str], proxy: str | None) -> dict[str, dict]:
         missing.append(q)
     if not missing:
         return out
-    if left() <= 3:
-        raise Budget("time budget spent before the Wikidata request")
-    pause = WD_GAP - (time.monotonic() - _wd_last_call)
-    if pause > 0:
-        time.sleep(pause)
-    _wd_last_call = time.monotonic()
+    try:
+        _wd_last_call = _wait_for_slot(_wd_last_call, WD_GAP)
+    except Budget:
+        if out:
+            return out  # cached labels are useful even when the batch cannot start
+        raise
     try:
         data = _vendor.http_json(f"{WD_API}?action=wbgetentities&ids={'|'.join(missing[:50])}&format=json", proxy,
-                                 timeout=int(max(10, min(40, left()))), headers=WIKI_HEADERS, retries=1)
+                                 timeout=40, headers=WIKI_HEADERS, retries=1, deadline=_deadline)
     except Exception:  # noqa: BLE001
         ents = {}
         for q in missing[:50]:
+            if left() <= 0:
+                break
             try:
                 ents[q] = _vendor.http_json(f"https://www.wikidata.org/wiki/Special:EntityData/{q}.json", proxy,
-                                            timeout=int(max(10, min(30, left()))), headers=WIKI_HEADERS, retries=0)["entities"][q]
+                                            timeout=30, headers=WIKI_HEADERS, retries=0, deadline=_deadline)["entities"][q]
             except Exception:  # noqa: BLE001
                 pass
         data = {"entities": ents}

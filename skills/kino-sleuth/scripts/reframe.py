@@ -62,13 +62,17 @@ def _trim_gsv_padding(pano: np.ndarray) -> np.ndarray | None:
     Returns None when the requested zoom level is all-black (absent for older cameras).
     """
     gray = cv2.cvtColor(pano, cv2.COLOR_BGR2GRAY)
-    if float(gray.mean()) < 2.0:
+    H, W = gray.shape
+    # Reuse row totals for the global test. Exact integer thresholds avoid
+    # three full-image floating-point reductions, including on 8K panoramas.
+    rows = cv2.reduce(gray, 1, cv2.REDUCE_SUM, dtype=cv2.CV_32S).ravel()
+    if rows.sum(dtype=np.int64) < 2 * H * W:
         return None
-    row_nz = np.where(gray.mean(axis=1) > 3.0)[0]
-    col_nz = np.where(gray.mean(axis=0) > 3.0)[0]
+    cols = cv2.reduce(gray, 0, cv2.REDUCE_SUM, dtype=cv2.CV_32S).ravel()
+    row_nz = np.flatnonzero(rows > 3 * W)
+    col_nz = np.flatnonzero(cols > 3 * H)
     if len(row_nz) < 64 or len(col_nz) < 128:
         return None
-    H, W = pano.shape[:2]
     h_valid = int(row_nz[-1]) + 1
     w_valid = int(col_nz[-1]) + 1
     h_trim = min(H, ((h_valid + 15) // 16) * 16)
@@ -921,9 +925,19 @@ def search(still: Still, source, panos: list[dict], headings: list[float],
            fovs: list[float], pitches: list[float], workers: int, width: int,
            nfeatures: int = 4000) -> list[dict]:
     """Score every (panorama, heading, pitch, fov) combination; returns rows sorted by effective score."""
+    jobs = [(p, hd, pt, fv) for p in panos for hd in headings for pt in pitches for fv in fovs]
+    return sorted(_score_jobs(still, source, jobs, workers, width, nfeatures), key=_score_order)
+
+
+def _score_order(row: dict) -> tuple:
+    return -row["effective"], -row["inliers"], -row["matches"]
+
+
+def _score_jobs(still: Still, source, jobs: list[tuple], workers: int, width: int,
+                nfeatures: int = 4000) -> list[dict]:
+    """Evaluate a batch in input order so callers can retain their own tie breaks."""
     w = width
     h = int(round(w * still.size[1] / still.size[0]))
-    jobs = [(p, hd, pt, fv) for p in panos for hd in headings for pt in pitches for fv in fovs]
 
     def one(job):
         p, hd, pt, fv = job
@@ -933,9 +947,7 @@ def search(still: Still, source, panos: list[dict], headings: list[float],
                 "spread": round(sp, 3), "zoom": round(zm, 3), "roll": round(rl, 1),
                 "effective": round(effective(inl, sp, zm, rl), 1)}
 
-    rows = _run_pool(one, jobs, workers)
-    rows.sort(key=lambda r: (-r["effective"], -r["inliers"], -r["matches"]))
-    return rows
+    return _run_pool(one, jobs, workers)
 
 
 def tangent_coarse(still: Still, source, panos: list[dict], headings: list[float], pitches: list[float],
@@ -1046,20 +1058,33 @@ def refine(still: Still, source, rows: list[dict], workers: int, width: int, kee
 def polish(still: Still, source, best: dict, workers: int, width: int) -> dict:
     """Last pass: homography step + coordinate-separable 1° polish + tight 3x3x3 neighborhood."""
     c = _h_step(still, source, best, width)
-    # 1D sweeps along heading, pitch, hfov
-    for hds, pts, fvs in [
+    # The three 1D sweeps all start at the same pose. Keep their tie order,
+    # sharing exact scores only within this panorama and this polish call.
+    scored = {}
+
+    def evaluate(poses):
+        missing = list(dict.fromkeys(pose for pose in poses if pose not in scored))
+        jobs = [(best["pano"], *pose) for pose in missing]
+        scored.update(zip(missing, _score_jobs(still, source, jobs, workers, width)))
+
+    axes = [
         ([c["heading"] + d for d in (-3.0, -2.0, -1.0, 1.0, 2.0, 3.0)], [c["pitch"]], [c["hfov"]]),
         ([c["heading"]], sorted({max(-55.0, min(65.0, round(c["pitch"] + d, 1))) for d in (-3.0, -2.0, -1.0, 1.0, 2.0, 3.0)}), [c["hfov"]]),
         ([c["heading"]], [c["pitch"]], sorted({max(12.0, min(115.0, round(c["hfov"] * k, 1))) for k in (0.92, 0.96, 1.04, 1.08)})),
-    ]:
-        cand = search(still, source, [c["pano"]], hds, fvs, pts, workers, width, nfeatures=4000)[0]
+    ]
+    sweeps = [[(hd, pt, fv) for hd in hds for pt in pts for fv in fvs] for hds, pts, fvs in axes]
+    evaluate(pose for sweep in sweeps for pose in sweep)
+    for sweep in sweeps:
+        cand = min((scored[pose] for pose in sweep), key=_score_order)
         if cand["effective"] > c["effective"]:
             c = cand
     # Joint 3x3x3 neighborhood at 1° / ±3%
     hds = [c["heading"] + d for d in (-1.0, 0.0, 1.0)]
     pts = sorted({max(-55.0, min(65.0, round(c["pitch"] + d, 1))) for d in (-1.0, 0.0, 1.0)})
     fvs = sorted({max(12.0, min(115.0, round(c["hfov"] * k, 1))) for k in (0.97, 1.0, 1.03)})
-    cand = search(still, source, [c["pano"]], hds, fvs, pts, workers, width, nfeatures=4000)[0]
+    joint = [(hd, pt, fv) for hd in hds for pt in pts for fv in fvs]
+    evaluate(joint)
+    cand = min((scored[pose] for pose in joint), key=_score_order)
     return cand if cand["effective"] >= c["effective"] else c
 
 

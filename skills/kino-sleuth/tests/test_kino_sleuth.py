@@ -15,6 +15,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import pytest
 from PIL import Image, ImageDraw
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
@@ -654,6 +655,163 @@ def test_single_skill_md_clean_layout_and_font_fallback():
     assert hasattr(f, "size") or hasattr(f, "getbbox")
 
 
+# ------------------------------------------------------------- performance regressions
+
+def test_budget_skips_backoff_and_uses_remaining_time_for_fallback(monkeypatch):
+    from types import SimpleNamespace
+    clock = [100.0]
+    calls = []
+
+    def curl(cmd, **kwargs):
+        calls.append((float(cmd[cmd.index("--max-time") + 1]), kwargs["timeout"]))
+        clock[0] += 3
+        return SimpleNamespace(returncode=28)
+
+    def fallback(req, timeout):
+        calls.append(timeout)
+        raise TimeoutError("offline")
+
+    monkeypatch.setattr(_vendor, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(_vendor.subprocess, "run", curl)
+    monkeypatch.setattr(_vendor.urllib.request, "build_opener", lambda *a: SimpleNamespace(open=fallback))
+    with pytest.raises(TimeoutError, match="budget"):
+        _vendor.http_json("https://example.invalid/", deadline=104, retries=2, backoff=4)
+    assert calls == [(4, 4), 1]
+
+
+def test_budget_limits_slow_stream(monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    clock = [100.0]
+
+    def read1(size):
+        clock[0] += 1
+        assert clock[0] <= 103
+        return b"x"
+
+    opener = SimpleNamespace(open=lambda *a, **kw: nullcontext(SimpleNamespace(read1=read1)))
+    monkeypatch.setattr(_vendor, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(_vendor.subprocess, "run", lambda *a, **kw: SimpleNamespace(returncode=28))
+    monkeypatch.setattr(_vendor.urllib.request, "build_opener", lambda *a: opener)
+    with pytest.raises(RuntimeError, match="budget exhausted"):
+        _vendor.fetch_bytes_safe("https://example.invalid/", deadline=103)
+    assert clock[0] == 103
+
+
+def test_film_budget_allows_cache_but_skips_wait_and_requests(tmp_path, monkeypatch):
+    monkeypatch.setattr(_vendor, "cache_dir", lambda name: tmp_path)
+    monkeypatch.setattr(_vendor, "http_json", lambda *a, **kw: pytest.fail("unexpected network call"))
+    monkeypatch.setattr(film, "_deadline", film.time.monotonic() + 0.1)
+    monkeypatch.setattr(film, "_last_wiki", film.time.monotonic())
+    with pytest.raises(film.Budget):
+        film.wiki_get("en", {"query": "test"}, None)
+    monkeypatch.setattr(film, "_deadline", 0.0)
+    (tmp_path / "Q1.json").write_text('{"id":"Q1"}', encoding="utf-8")
+    assert film.wd_entities(["Q1", "Q2"], None) == {"Q1": {"id": "Q1"}}
+
+
+def test_film_stops_per_entity_fallback_at_deadline(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(film, "_deadline", film.time.monotonic() + 30)
+    monkeypatch.setattr(film, "_wd_last_call", 0.0)
+    monkeypatch.setattr(_vendor, "cache_dir", lambda name: tmp_path)
+
+    def fetch(url, proxy, **kwargs):
+        assert kwargs["deadline"] == film._deadline
+        calls.append(url)
+        if len(calls) == 1:
+            raise RuntimeError("batch unavailable")
+        film._deadline = 0.0
+        return {"entities": {"Q1": {"id": "Q1"}}}
+
+    monkeypatch.setattr(_vendor, "http_json", fetch)
+    assert film.wd_entities(["Q1", "Q2", "Q3"], None) == {"Q1": {"id": "Q1"}}
+    assert len(calls) == 2
+
+
+def test_trim_padding_exact_thresholds_and_noncontiguous_input():
+    pano = np.full((192, 768, 3), 3, np.uint8)[:, ::2]
+    assert reframe._trim_gsv_padding(pano) is None
+    pano[:128, :256] = 5
+    cropped = reframe._trim_gsv_padding(pano)
+    assert np.array_equal(cropped, pano[:128, :256])
+    pano[:] = 0
+    assert reframe._trim_gsv_padding(pano) is None
+
+
+def test_polish_reuses_exact_poses_and_preserves_ties(monkeypatch):
+    seed = {"pano": {"id": "A"}, "heading": 90., "pitch": 5., "hfov": 55., "effective": 20}
+    seen = []
+    monkeypatch.setattr(reframe, "_h_step", lambda *a: seed)
+
+    def score(still, source, jobs, workers, width):
+        rows = []
+        for pano, hd, pt, fv in jobs:
+            seen.append((hd, pt, fv))
+            # Heading wins the inter-axis tie even if the pitch has more inliers.
+            tied = (hd, pt, fv) in [(87., 5., 55.), (90., 8., 55.)]
+            rows.append({"pano": pano, "heading": hd, "pitch": pt, "hfov": fv,
+                         "effective": 30 if tied else 12, "inliers": int(pt), "matches": 35})
+        return rows
+
+    monkeypatch.setattr(reframe, "_score_jobs", score)
+    winner = reframe.polish(None, None, seed, 8, 640)
+    assert (winner["heading"], winner["pitch"], winner["hfov"]) == (87., 5., 55.)
+    assert len(seen) == len(set(seen)) < 43
+
+
+def test_change_map_no_overlap_and_black_threshold():
+    rng = np.random.default_rng(42)
+    now = rng.integers(35, 250, (128, 160, 3), np.uint8)
+    then = np.full_like(now, (3, 2, 0))
+    heat, fraction = thennow.change_map(then, now, None)
+    assert fraction == 0 and np.array_equal(heat, now)
+    then[:] = (3, 2, 1)
+    heat, fraction = thennow.change_map(then, now, None)
+    assert fraction > 0 and not np.array_equal(heat, now)
+    shift = np.float64([[1, 0, 500], [0, 1, 0], [0, 0, 1]])
+    heat, fraction = thennow.change_map(then, now, shift)
+    assert fraction == 0 and np.array_equal(heat, now)
+
+
+def test_change_map_warp_matches_identity_for_valid_pixels():
+    rng = np.random.default_rng(4)
+    a = rng.integers(25, 255, (173, 222, 3), np.uint8)
+    b = a.copy()
+    b[40:90, 35:125] = 150
+    raw, frac = thennow.change_map(a, b, None)
+    warped, other = thennow.change_map(a, b, np.eye(3))
+    assert np.array_equal(raw, warped) and 0 < frac == other < 1
+
+
+def test_png_compression_modes_preserve_pixels(tmp_path, monkeypatch):
+    src = tmp_path / "still.png"
+    Image.new("RGB", (256, 128), (20, 45, 70)).save(src)
+    for module, args, output in [
+        (card, ["--title", "Test", "--now-photo", str(src), "--out", str(tmp_path / "card.png")], "card.png"),
+        (thennow, [str(src), "--now-photo", str(src), "--width", "256", "--no-dino",
+                   "--out", str(tmp_path / "tn.json")], "thennow.png"),
+    ]:
+        pixels = []
+        for flags in ([], ["--compact-png"]):
+            monkeypatch.setattr(sys, "argv", [module.__name__, *args, *flags])
+            module.main()
+            with Image.open(tmp_path / output) as im:
+                assert im.format == "PNG"
+                pixels.append((im.size, im.mode, im.tobytes()))
+        assert pixels[0] == pixels[1]
+
+
+def test_sift_ratio_backends_agree_with_duplicate_descriptors():
+    rng = np.random.default_rng(56)
+    train = reframe._rootsift(rng.random((175, 128), dtype=np.float32))
+    train[1] = train[0]
+    query = np.vstack([train, train[:103]])
+    matcher = cv2.BFMatcher(cv2.NORM_L2)
+    reference = reframe._ratio_pairs(query, train, matcher, False)
+    assert reference and reference == reframe._ratio_pairs(query, train, matcher, True)
+    assert all(j > 1 for _, j in reference)
+
+
 if __name__ == "__main__":
-    import pytest
     raise SystemExit(pytest.main([__file__, "-v"]))

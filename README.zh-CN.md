@@ -46,7 +46,7 @@ npx skills add DonkeyKing01/kino-sleuth
 
 ```bash
 uv run skills/kino-sleuth/scripts/doctor.py --network     # 检查本地工具、tzdata、浏览器及各公网端点连通性
-uv run skills/kino-sleuth/tests/test_kino_sleuth.py       # 35 项离线单元测试（无需联网）
+uv run skills/kino-sleuth/tests/test_kino_sleuth.py       # 45 项离线测试（无需联网）
 ```
 
 然后把你截图的电影画面交给 Agent，直接说：
@@ -54,6 +54,8 @@ uv run skills/kino-sleuth/tests/test_kino_sleuth.py       # 35 项离线单元�
 > 帮我查一下这幕电影是在哪拍的、机位怎么站，顺便和现在的实景对比一下
 
 Agent 会读取 `SKILL.md` 并串联全部脚本，返回精确坐标（WGS84）、朝向、俯仰、等效焦段、今昔对比拼图、复现光线的最佳时段，以及一张带矢量罗盘仪、日光条和扫码导航二维码的 Bento 打卡卡（`card.png`）。
+
+`card.py` 和 `thennow.py` 默认使用标准压缩保存无损 PNG。加上 `--compact-png` 可用更长的编码时间换取更小的文件，像素保持一致。
 
 ## 为什么做 kino-sleuth
 

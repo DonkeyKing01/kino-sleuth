@@ -248,29 +248,37 @@ def change_map(then: np.ndarray, now: np.ndarray, H: np.ndarray | None) -> tuple
         valid = cv2.warpPerspective(ones, H, (w, h)) > 200
     else:
         warped = then
-        valid = (now.sum(axis=2) > 5) & (then.sum(axis=2) > 5)
+        # A saturated channel sum has the same > 5 test without two uint64 images.
+        channel_sum = np.ones((1, 3), dtype=np.float32)
+        valid = (cv2.transform(now, channel_sum) > 5) & (cv2.transform(then, channel_sum) > 5)
     # Erode valid mask to suppress Sobel/blur bleeding from the warp boundary.
     k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (19, 19))
-    valid = cv2.erode(valid.astype(np.uint8) * 255, k) > 0
+    valid = cv2.erode(valid.view(np.uint8), k) > 0
 
     def edges(img):
         g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32)
         g = cv2.GaussianBlur(g, (0, 0), 1.2)
         return np.hypot(cv2.Sobel(g, cv2.CV_32F, 1, 0), cv2.Sobel(g, cv2.CV_32F, 0, 1))
 
-    d = np.abs(edges(warped) - edges(now))
+    if not valid.any():
+        return now.copy(), 0.0
+    d = edges(warped)
+    d -= edges(now)
+    np.abs(d, out=d)
     d[~valid] = 0.0
     d = cv2.GaussianBlur(d, (0, 0), 6)
     d[~valid] = 0.0
-    valid_vals = d[valid]
-    scale = float(np.percentile(valid_vals, 98)) if valid_vals.size else 1.0
-    d = d / (scale + 1e-6)
-    mask = np.clip((d - 0.45) / 0.4, 0, 1)
-    mask[~valid] = 0.0
+    # Boolean indexing already returns a private copy for percentile partitioning.
+    scale = float(np.percentile(d[valid], 98, overwrite_input=True))
+    d /= scale + 1e-6
+    d -= 0.45
+    d /= 0.4
+    mask = np.clip(d, 0, 1, out=d)
     heat = cv2.applyColorMap((mask * 255).astype(np.uint8), cv2.COLORMAP_JET)
     out = cv2.addWeighted(now, 0.55, heat, 0.45, 0)
-    out[mask < 0.15] = now[mask < 0.15]
-    frac = float((mask[valid] > 0.5).mean()) if valid_vals.size else 0.0
+    cv2.copyTo(now, (mask < 0.15).view(np.uint8), out)
+    # Invalid pixels were zeroed after blurring; none can exceed the threshold.
+    frac = float(np.count_nonzero(mask > 0.5) / np.count_nonzero(valid))
     return out, frac
 
 
@@ -444,7 +452,7 @@ def run_photo_mode(args) -> None:
         S = Image.new("RGB", (2 * w, h + 30), "black")
         S.paste(p_still, (0, 0))
         S.paste(p_now, (w, 0))
-    S.save(args.out.with_name("thennow.png"), format="PNG", optimize=True)
+    S.save(args.out.with_name("thennow.png"), format="PNG", optimize=args.compact_png)
     print(f"mode reference-photo; now={args.now_photo} ({now_date}, {now_source})")
     print(f"  inliers {inl}/{mt}  aligned={aligned}  [{verdict}]")
     print(f"-> {args.out}  {args.out.with_name('thennow.png')}")
@@ -464,6 +472,7 @@ def main() -> None:
     ap.add_argument("--width", type=int, default=1280)
     ap.add_argument("--workers", type=int, default=8)
     reframe.add_sift_backend(ap)
+    ap.add_argument("--compact-png", action="store_true", help="spend more time compressing the lossless PNG sheet")
     ap.add_argument("--no-dino", action="store_true", help="disable DINOv2 fallback when SIFT fails to align")
     ap.add_argument("--proxy", default=None, help=_vendor.PROXY_HELP)
     ap.add_argument("--out", type=Path, required=True)
@@ -617,7 +626,7 @@ def main() -> None:
         S.paste(p, (i * args.width, 0))
     for i, p in enumerate(row2):
         S.paste(p, (i * args.width, ph))
-    S.save(args.out.with_name("thennow.png"), format="PNG", optimize=True)
+    S.save(args.out.with_name("thennow.png"), format="PNG", optimize=args.compact_png)
 
     print(f"engine {engine}; captures available: {', '.join(out['available_dates']) or 'unknown'}")
     if out.get("note"):

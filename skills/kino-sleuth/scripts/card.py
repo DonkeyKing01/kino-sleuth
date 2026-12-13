@@ -916,6 +916,7 @@ def main() -> None:
     ap.add_argument("--lang", default="auto", choices=["auto", "en", "zh"],
                     help="card UI language (auto infers zh if title/scene/notes has Chinese, else en)")
     ap.add_argument("--proxy", default=None, help=_vendor.PROXY_HELP)
+    ap.add_argument("--compact-png", action="store_true", help="spend more time compressing lossless PNG output")
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(_vendor.neg_coords(sys.argv[1:]))
 
@@ -1467,7 +1468,7 @@ def main() -> None:
     final = canvas.img.crop((0, 0, W, fy + MARGIN - 16))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     if args.out.suffix.lower() == ".png":
-        final.save(args.out, format="PNG", optimize=True)
+        final.save(args.out, format="PNG", optimize=args.compact_png)
     else:
         final.save(args.out, quality=95, subsampling=0)
     print(f"card ({lang}): {args.out}  ({final.size[0]}x{final.size[1]})")
